@@ -12,15 +12,14 @@ The benchmark uses ICCAD2013 masks, FP32, 2048 x 2048, pixel 1, default
 illumination and no defocus. The cached Abbe pupil assumes only the DC source.
 Hopkins reuses the original TCC and is limited to batch 1 because the upstream
 field normalization includes batch size. These are benchmark-local implementations.
-Importing pylitho still uses the original code.
+On this branch pylitho.Abbe uses native autograd. The original timing label means uncached, with corrected gradients.
 
 PASS requires agreement of output and sum-loss gradient with upstream,
 and a weighted gradient check against autograd through the optical forward
 (max absolute tolerance 2e-5 times reference peak, relative tolerance 1e-4).
 A directional central difference of the original forward is also checked
-(step 0.01, relative tolerance 0.002). The original Abbe custom backward
-does not generally give the correct weighted gradient. Its discrepancy is
-reported separately. Do not infer equivalence for arbitrary ILT objectives.
+(step 0.01, relative tolerance 0.002). The upstream Abbe custom backward failed weighted losses. See
+[the investigation](ABBE_VJP_REPORT.md) for the correction and limits.
 
 Timings include forward and backward for a sum loss after five warmups.
 Initialization, cache construction and validation are separate. Peak memory

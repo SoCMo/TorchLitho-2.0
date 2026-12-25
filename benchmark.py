@@ -46,7 +46,7 @@ def validate_weighted(name, x, original, cached):
     def derivative(fn):
         return torch.autograd.grad(fn(probe), probe, weights)[0]
 
-    # Differentiate the original optical forward without its hand-written VJP.
+    # Differentiate the original optical forward independently of the public wrapper.
     reference = AbbeSim(pixel=1, defocus=None) if name == "Abbe" else original
     expected = derivative(reference)
     actual = derivative(cached)
@@ -55,10 +55,8 @@ def validate_weighted(name, x, original, cached):
         raise ValueError("Invalid weighted gradient")
     torch.testing.assert_close(actual, expected, atol=scale*2e-5, rtol=1e-4)
     if name == "Abbe":
-        legacy = (derivative(original)-expected).abs().max().item()/scale
-        print(f"Original Abbe custom VJP vs autograd relative peak error={legacy:.4g}")
-        if legacy > 1.2e-4:
-            print("WARNING: original VJP differs for weighted loss. PASS covers cached vs forward autograd.")
+        torch.testing.assert_close(derivative(original), expected,
+                                   atol=scale*2e-5, rtol=1e-4)
 
     with torch.no_grad():
         direction = actual / scale

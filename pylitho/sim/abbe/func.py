@@ -1,74 +1,23 @@
-from typing import Any
+"""Compose the Abbe forward with ordinary PyTorch operations for exact VJPs."""
 from .simulate import AbbeSim
-from .gradient import AbbeGradient
 import torch
-from torch.autograd import Function
 
-class AbbeFunc(Function):
-    @staticmethod
-    def forward(ctx,
-                mask,
-                pixel : int, 
-                sigma=0.05, 
-                NA=1.35, 
-                wavelength=193,
-                defocus=None, 
-                par=False, 
-                batch=False) -> Any:
-        ctx.save_for_backward(mask)
-        ctx.pixel, ctx.sigma, ctx.NA, ctx.wavelength, ctx.batch, ctx.defocus, ctx.par = pixel, sigma, NA, wavelength, batch, defocus, par
-        if isinstance(defocus, tuple) or isinstance(defocus, list): 
-            if not batch and len(mask.shape) == 3 and mask.shape[0] == 1: 
-                mask = mask[0, :, :]
-            elif batch and len(mask.shape) == 4 and mask.shape[1] == 1: 
-                mask = mask[:, 0, :, :]
-            sims = []
-            for value in defocus: 
-                sim = AbbeSim(pixel=pixel, sigma=sigma, NA=NA, wavelength=wavelength, defocus=value, batch=batch, par=par)
-                sims.append(sim)
-            results = []
-            for sim in sims: 
-                simmed = sim(mask)
-                results.append(simmed[:, None, ...] if batch else simmed[None, ...])
-            return torch.cat(results, dim=1) if batch else torch.cat(results, dim=0)
-        else: 
-            sim = AbbeSim(pixel=pixel, sigma=sigma, NA=NA, wavelength=wavelength, defocus=defocus, batch=batch, par=par)
-            return sim(mask)
 
-    
+class AbbeFunc:
     @staticmethod
-    def vjp(ctx, grad_outputs : torch.Tensor) -> Any:
-        pixel, sigma, NA, wavelength, batch, defocus, par = ctx.pixel, ctx.sigma, ctx.NA, ctx.wavelength, ctx.batch, ctx.defocus, ctx.par
-        mask, = ctx.saved_tensors
-        if isinstance(defocus, tuple) or isinstance(defocus, list): 
-            origin = mask
-            if not batch and len(mask.shape) == 3 and mask.shape[0] == 1: 
-                mask = mask[0, :, :]
-            elif batch and len(mask.shape) == 4 and mask.shape[1] == 1: 
-                mask = mask[:, 0, :, :]
-            
-            grads = []
-            for value in defocus: 
-                grad = AbbeGradient(pixel=pixel, sigma=sigma, NA=NA, wavelength=wavelength, defocus=value, batch=batch, par=par)
-                grads.append(grad)
-            results = []
-            for grad in grads: 
-                graded = grad(mask)
-                results.append(graded[:, None, ...] if batch else graded[None, ...])
-            concated = torch.cat(results, dim=1) if batch else torch.cat(results, dim=0)
-            gradient = concated * grad_outputs
-            if batch: 
-                gradient = gradient.mean(dim=1)
-            else: 
-                gradient = gradient.mean(dim=0)
-            if not batch and len(origin.shape) == 3 and origin.shape[0] == 1: 
-                gradient = gradient[None, :, :]
-            elif batch and len(origin.shape) == 4 and origin.shape[1] == 1: 
-                gradient = gradient[:, None, :, :]
-            
-            return gradient, None, None, None, None, None, None, None, None
-        else: 
-            grad = AbbeGradient(pixel=pixel, sigma=sigma, NA=NA, wavelength=wavelength, defocus=defocus, batch=batch, par=par)
-    
-        return grad(mask) * grad_outputs, None, None, None, None, None, None, None
-    
+    def apply(mask, pixel, sigma=0.05, NA=1.35, wavelength=193,
+              defocus=None, par=False, batch=False):
+        # Preserve the existing call site and forward layout. Autograd must
+        # propagate spatial weights through each optical operator separately.
+        def simulate(plane):
+            return AbbeSim(pixel=pixel, sigma=sigma, NA=NA,
+                           wavelength=wavelength, defocus=plane,
+                           batch=batch, par=par)(mask)
+
+        if not isinstance(defocus, (tuple, list)):
+            return simulate(defocus)
+        if not batch and mask.ndim == 3 and mask.shape[0] == 1:
+            mask = mask[0]
+        elif batch and mask.ndim == 4 and mask.shape[1] == 1:
+            mask = mask[:, 0]
+        return torch.stack([simulate(d) for d in defocus], dim=1 if batch else 0)
