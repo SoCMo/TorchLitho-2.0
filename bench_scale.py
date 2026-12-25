@@ -1,5 +1,6 @@
 """Single-node throughput with eight fixed ICCAD cases. No process group."""
 import argparse
+import json
 import time
 
 import torch
@@ -9,7 +10,7 @@ from mask_queue import audit, dispatch
 from pylitho import Abbe, Design, Hopkins
 
 
-def worker(rank, args, barrier, times, cursor, counts):
+def worker(rank, args, barrier, times, cursor, counts, peaks, resident):
     torch.cuda.set_device(rank)
     cases = list(range(rank + 1, 9, args.gpus))
     if cursor is not None:
@@ -24,6 +25,7 @@ def worker(rank, args, barrier, times, cursor, counts):
         inputs = inputs.cuda()
     else:
         inputs = inputs.pin_memory()
+    resident[rank] = inputs.is_cuda
     print(f"GPU={rank} inputs={inputs.device} cacheMiB={needed//2**20 if inputs.is_cuda else 0}")
     if args.model == "Abbe":
         sim = Abbe(2048, 1, recompute=args.recompute, sigma=args.sigma, source_chunk=1 if args.chunk == "auto" else args.chunk)
@@ -69,6 +71,7 @@ def worker(rank, args, barrier, times, cursor, counts):
     torch.cuda.synchronize()
     elapsed = time.perf_counter()-start
     times[rank] = elapsed
+    peaks[rank] = torch.cuda.max_memory_allocated()/2**20
     for task in completed:
         counts[rank][task] += 1
     print(f"GPU={rank} completed={len(completed)} seconds={elapsed:.4f} "
@@ -77,6 +80,7 @@ def worker(rank, args, barrier, times, cursor, counts):
 
 def main():
     p = argparse.ArgumentParser()
+    p.add_argument("--json-line", action="store_true")
     p.add_argument("--schedule", choices=["static","dynamic"], default="static")
     p.add_argument("--gpus", type=int, choices=[1,2,4,8], default=1)
     p.add_argument("--rounds", type=int, default=5)
@@ -106,8 +110,15 @@ def main():
     times = ctx.Array("d",args.gpus)
     cursor = ctx.Value("q", 0) if args.schedule == "dynamic" else None
     counts = [ctx.RawArray("i", args.rounds*8) for _ in range(args.gpus)]
-    mp.spawn(worker, args=(args,ctx.Barrier(args.gpus),times,cursor,counts), nprocs=args.gpus)
+    peaks = ctx.RawArray("d",args.gpus)
+    resident = ctx.RawArray("i",args.gpus)
+    mp.spawn(worker, args=(args,ctx.Barrier(args.gpus),times,cursor,counts,peaks,resident),
+             nprocs=args.gpus)
     totals = audit(counts, args.rounds)
+    if args.json_line:
+        print("RESULT "+json.dumps(dict(model=args.model, schedule=args.schedule,
+              gpus=args.gpus, rounds=args.rounds, completed=totals, seconds=list(times),
+              peak_mib=list(peaks), resident=list(resident)), allow_nan=False))
     print(f"schedule={args.schedule} verified={sum(totals)} per_gpu={totals}")
     print(f"{args.model} GPUs={args.gpus} sigma={args.sigma} chunk={args.chunk} batch={args.batch} "
           f"recompute={args.recompute} backward={args.backward} masks/s={8*args.rounds/max(times):.2f}")

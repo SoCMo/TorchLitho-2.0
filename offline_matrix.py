@@ -1,0 +1,83 @@
+"""Offline, fixed-workload acceptance run. No network or machine identifiers."""
+import argparse
+import json
+import math
+from pathlib import Path
+import subprocess
+import sys
+
+
+def card_counts(visible):
+    if type(visible) is not int or visible < 1:
+        raise ValueError("Expected at least one visible CUDA device")
+    return [n for n in (1, 2, 4, 8) if n <= visible]
+
+
+def validate(row, model, policy, n, rounds):
+    if (row["model"],row["schedule"],row["gpus"],row["rounds"]) != (model,policy,n,rounds):
+        raise ValueError("Unexpected configuration")
+    for key in ("completed","seconds","peak_mib","resident"):
+        if len(row[key]) != n:
+            raise ValueError("Missing device data")
+    counts = row["completed"]
+    if sum(counts) != rounds*8 or any(type(v) is not int or v < 0 for v in counts):
+        raise ValueError("Invalid task total")
+    if policy == "static" and len(set(counts)) != 1:
+        raise ValueError("Uneven static work")
+    if any(not math.isfinite(v) or v <= 0 for v in row["seconds"]+row["peak_mib"]):
+        raise ValueError("Invalid timing or memory")
+    if row["resident"] != [1]*n:
+        raise ValueError("Inputs not resident on all cards")
+    return sum(counts)/max(row["seconds"])
+
+
+def run(*args):
+    proc = subprocess.run([sys.executable,*args],text=True,stdout=subprocess.PIPE)
+    if proc.returncode:
+        print(proc.stdout[-1200:], file=sys.stderr)
+        proc.check_returncode()
+    return proc.stdout.splitlines()
+
+
+def main():
+    import torch
+    p = argparse.ArgumentParser()
+    p.add_argument("--rounds",type=int,default=20)
+    p.add_argument("--output",type=Path,required=True)
+    args = p.parse_args()
+    if args.rounds < 1 or args.output.exists():
+        p.error("Use positive rounds and a new output path")
+    cards = card_counts(torch.cuda.device_count())
+    rev = subprocess.check_output(["git","rev-parse","--short","HEAD"],text=True).strip()
+    names = [torch.cuda.get_device_name(i) for i in range(cards[-1])]
+    if len(set(names)) != 1:
+        p.error("Select a homogeneous GPU set")
+    if "PASS" not in run("check_circular.py","--sigma","0.1"):
+        raise RuntimeError("Missing optical verification")
+    header = dict(commit=rev,gpu=names[0],torch=torch.__version__,cuda=torch.version.cuda,
+                  cards=cards,rounds=args.rounds,backward=True,chunk=2,batch=1,sigma=.1)
+    print(rev,names[0],"cards",cards,"tasks",8*args.rounds,"optics PASS",flush=True)
+    with args.output.open("x",encoding="utf8") as out:
+        print(json.dumps(header),file=out,flush=True)
+        for model in ("Abbe","Hopkins"):
+            for policy in ("static","dynamic"):
+                fields = []
+                for n in cards:
+                    lines = run("bench_scale.py","--json-line","--model",model,
+                                "--schedule",policy,"--gpus",str(n),"--rounds",str(args.rounds),
+                                "--batch","1","--chunk","2","--sigma","0.1","--backward")
+                    result, = [line[7:] for line in lines if line.startswith("RESULT ")]
+                    row = json.loads(result)
+                    rate = validate(row,model,policy,n,args.rounds)
+                    print(result,file=out,flush=True)
+                    fields.append(f"{rate:.1f}/{max(row['peak_mib']):.0f}")
+                    if n == cards[-1]:
+                        detail = " ".join(f"{c}/{s:.3f}/{m:.0f}" for c,s,m in
+                                          zip(row["completed"],row["seconds"],row["peak_mib"]))
+                print(model,policy,*fields,flush=True)
+                print(f"N={n} jobs/sec/MiB",detail,flush=True)
+    print("Matrix complete",flush=True)
+
+
+if __name__ == "__main__":
+    main()
