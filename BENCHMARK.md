@@ -10,8 +10,8 @@ listed in requirements.txt already installed. No model or data download is neede
 
 The benchmark uses ICCAD2013 masks, FP32, 2048 x 2048, pixel 1, default
 illumination and no defocus. The cached Abbe pupil assumes only the DC source.
-Hopkins reuses the original TCC and is limited to batch 1 because the upstream
-field normalization includes batch size. These are benchmark-local implementations.
+Hopkins reuses the original TCC. Both paths normalize each field by H*W.
+For B single-channel masks the previous intensity was smaller by B squared. These are benchmark-local implementations.
 On this branch pylitho.Abbe uses native autograd. The original timing label means uncached, with corrected gradients.
 
 PASS requires agreement of output and sum-loss gradient with upstream,

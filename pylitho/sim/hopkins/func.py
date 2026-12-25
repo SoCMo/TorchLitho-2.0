@@ -41,7 +41,7 @@ class HopkinsFunc:
             if len(phiFFT.shape) < len(maskFFT.shape): 
                 phiFFT = phiFFT[None, :, :]
             conved = torch.fft.ifft2(maskFFT * phiFFT)
-            conved = torch.fft.fftshift(conved, dim=[-2, -1]) / np.prod(conved.shape)
+            conved = torch.fft.fftshift(conved, dim=[-2, -1]) / np.prod(conved.shape[-2:])
             aerial += (weight * conved * conved.conj()).real
         return aerial   
     

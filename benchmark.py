@@ -76,8 +76,6 @@ def run(name,x,a,rank,rev):
     torch.cuda.synchronize()
     start = time.perf_counter()
     if name == "Hopkins":
-        if a.batch != 1:
-            raise ValueError("Use batch=1 for Hopkins because upstream normalizes by total numel")
         np.random.seed(0)
         import contextlib, io
         with contextlib.redirect_stdout(io.StringIO()):
@@ -105,7 +103,7 @@ def run(name,x,a,rank,rev):
             out = torch.zeros_like(mask)
             for kernel, weight in kernels:
                 field = torch.fft.ifft2(spectrum * kernel)
-                field = torch.fft.fftshift(field,dim=(-2,-1)) / field.numel()
+                field = torch.fft.fftshift(field,dim=(-2,-1)) / (field.shape[-2] * field.shape[-1])
                 out += (weight * field * field.conj()).real
             return out
     else:
