@@ -8,6 +8,15 @@ from .utils.interpolate import getInterpolateAerialImageNCHW
 from .utils.interpolate import getInterpolateAerialImageCHW
 from .utils.interpolate import getInterpolateAerialImage
 
+from functools import lru_cache
+from copy import deepcopy
+
+
+@lru_cache(maxsize=1)
+def _cached_tcc(pixel, canvas, na, wavelength, focus):
+    return genTCC(pixel, canvas, na, wavelength, focus)
+
+
 class Simulator(ABC):
     def __init__(self, 
                 canvas : int,
@@ -61,9 +70,10 @@ class Abbe(Simulator):
                         defocus, 
                         batch, 
                         **kwargs)
-        
+        self.source_chunk = kwargs.get("source_chunk")
+
     def __call__(self, mask : torch.Tensor):
-        # using AbbeFunc from OpenLitho/pylitho/sim/abbe/func.py
+
         
         image = AbbeFunc.apply(mask, 
                               self.pixel, 
@@ -72,7 +82,7 @@ class Abbe(Simulator):
                               self.wavelength, 
                               self.defocus, 
                               self.parallel,
-                              self.batch)
+                              self.batch, self.source_chunk)
         if image.dim() == 2:
             return getInterpolateAerialImage(image, self.pixel)
         elif image.dim() == 3:
@@ -99,12 +109,19 @@ class Hopkins(Simulator):
                         batch, 
                         **kwargs)
         
-        self.tcc = genTCC(self.pixel,
-                            self.canvas,
-                            self.NA,
-                            self.wavelength,
-                            self.defocus)
-        
+        if kwargs.get("cache_tcc", False):
+            focus = None if self.defocus is None else tuple(self.defocus)
+            # The public tcc arrays are mutable. Never expose the cache entry.
+            self.tcc = deepcopy(_cached_tcc(self.pixel, self.canvas, self.NA,
+                                             self.wavelength, focus))
+        else:
+            self.tcc = genTCC(self.pixel, self.canvas, self.NA,
+                              self.wavelength, self.defocus)
+
+    @staticmethod
+    def clear_tcc_cache():
+        _cached_tcc.cache_clear()
+
     def __call__(self, mask : torch.Tensor):
         image = HopkinsFunc(
             self.tcc,

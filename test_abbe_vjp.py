@@ -27,7 +27,7 @@ class MaskGradient(unittest.TestCase):
                     with self.subTest(batch=batch, parallel=parallel, focus=focus):
                         shape = (2, 32, 32) if batch else (32, 32)
                         x = torch.rand(shape, requires_grad=True)
-                        # 32*16 nm, sigma .4 gives five sampled sources.
+                        # 32*16 nm, sigma .4 gives nine sampled sources.
                         def forward(z):
                             return AbbeFunc.apply(z, 16, .4, 1.35, 193, focus, parallel, batch)
                         y = forward(x)

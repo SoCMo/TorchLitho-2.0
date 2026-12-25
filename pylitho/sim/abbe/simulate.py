@@ -18,7 +18,7 @@ class AbbeSim:
                  wavelength=193,
                  batch=False, 
                  defocus=0, 
-                 par=False
+                 par=False, source_chunk=None
                  ) -> None:
         self.sigma = sigma
         self.NA = NA
@@ -30,6 +30,7 @@ class AbbeSim:
         self.defocus = defocus
         
         self.par = par
+        self.source_chunk = source_chunk
     
     def __compute_source(self):
         # Define the effective source points of the circular source
@@ -129,13 +130,31 @@ class AbbeSim:
         return aerial_image
     
     def __call__(self, mask) -> torch.Tensor:
+        if self.source_chunk is not None:
+            return self._vector_image(mask)
         mask_fft = getMaskFFT(mask)
         if not self.batch:
             return self.__compute_abbe(mask_fft)
         return self.__compute_abbe_batch(mask_fft)
-    
 
-
-            
-            
-            
+    def _vector_image(self, mask):
+        """Uniform circular source with two-dimensional pupil translations."""
+        chunk = self.source_chunk
+        if type(chunk) is not int or chunk < 1:
+            raise ValueError("source_chunk must be a positive integer")
+        h, w = mask.shape[-2:]
+        fy = fft.fftfreq(h, d=self.pixel, device=mask.device, dtype=mask.dtype)
+        fx = fft.fftfreq(w, d=self.pixel, device=mask.device, dtype=mask.dtype)
+        cutoff = self.NA / self.wavelength
+        iy, ix = torch.where(fy[:, None].square() + fx.square() <= (self.sigma*cutoff)**2)
+        spectrum = fft.fft2(mask).unsqueeze(-3)
+        total = 0
+        for rows, cols in zip(iy.split(chunk), ix.split(chunk)):
+            dy = fy[:, None] - fy[rows, None, None]
+            dx = fx - fx[cols, None, None]
+            radius = torch.sqrt(dy.square() + dx.square())
+            pupil = getDefocus((radius < cutoff).to(mask.dtype), radius,
+                               self.wavelength, self.defocus)
+            field = fft.ifft2(spectrum * pupil)
+            total = total + field.abs().square().sum(dim=-3)
+        return total / iy.numel()

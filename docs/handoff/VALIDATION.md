@@ -24,3 +24,5 @@ Record GPU model, commit, case, batch, summary lines and any warnings.
 No network or agent access is needed. A800 performance, multi-GPU scaling
 and production ILT convergence remain unverified. Check peak memory before
 increasing source count or adding focus planes.
+
+[Optional source shifts and TCC cache checks](../fixes/OPTICS.md)
