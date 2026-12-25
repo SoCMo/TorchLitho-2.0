@@ -57,4 +57,3 @@ class SummaryTests(unittest.TestCase):
             with self.subTest(override=override):
                 with self.assertRaises(ValueError):
                     format_summary(**values)
-

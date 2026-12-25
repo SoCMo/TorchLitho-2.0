@@ -30,6 +30,47 @@ def main():
         run(name,x,a,rank,rev)
 
 
+def validate_weighted(name, x, original, cached):
+    """Check a nonconstant loss separately from the timed sum loss."""
+    from pylitho.sim.abbe.simulate import AbbeSim
+
+    # Exercise distinct masks even when the throughput input repeats a case.
+    probe = x.detach().clone()
+    if len(probe) > 1:
+        probe[1] = probe[1].roll(113, dims=-1)
+    probe.requires_grad_()
+    weights = torch.zeros_like(probe)
+    weights[..., ::2, :] = 1
+    weights[..., 1024:, :] *= 0.25
+
+    def derivative(fn):
+        return torch.autograd.grad(fn(probe), probe, weights)[0]
+
+    # Differentiate the original optical forward without its hand-written VJP.
+    reference = AbbeSim(pixel=1, defocus=None) if name == "Abbe" else original
+    expected = derivative(reference)
+    actual = derivative(cached)
+    scale = expected.abs().max().item()
+    if not 0 < scale < float("inf"):
+        raise ValueError("Invalid weighted gradient")
+    torch.testing.assert_close(actual, expected, atol=scale*2e-5, rtol=1e-4)
+    if name == "Abbe":
+        legacy = (derivative(original)-expected).abs().max().item()/scale
+        print(f"Original Abbe custom VJP vs autograd relative peak error={legacy:.4g}")
+        if legacy > 1.2e-4:
+            print("WARNING: original VJP differs for weighted loss. PASS covers cached vs forward autograd.")
+
+    with torch.no_grad():
+        direction = actual / scale
+        h = 0.01
+        plus = original(probe + h*direction)
+        minus = original(probe - h*direction)
+        fd = ((plus-minus)*weights).sum(dtype=torch.float64)/(2*h)
+        analytical = (actual*direction).sum(dtype=torch.float64)
+        torch.testing.assert_close(fd, analytical, atol=0, rtol=0.002)
+        print(f"Weighted gradient checked; directional FD relative error={abs(fd/analytical-1).item():.3g}")
+
+
 def run(name,x,a,rank,rev):
     import numpy as np
     from pylitho import Hopkins
@@ -51,10 +92,12 @@ def run(name,x,a,rank,rev):
     before = torch.cuda.memory_allocated()
     if name == "Hopkins":
         phis, weights = original.tcc
-        assert len(phis) == len(weights) > 0
+        if not len(phis) == len(weights) > 0:
+            raise ValueError("Missing or inconsistent Hopkins kernels")
         kernels = []
         for phi, weight in zip(phis, weights):
-            assert phi.shape == (2048,2048)
+            if phi.shape != (2048,2048):
+                raise ValueError("Unexpected kernel shape")
             h = torch.as_tensor(phi,device=x.device,dtype=torch.complex64)
             kernels.append((torch.fft.fft2(h),float(weight)))
         del h
@@ -71,14 +114,15 @@ def run(name,x,a,rank,rev):
         # sigma * NA / wavelength < 1/2048, so only DC contributes.
         f = torch.fft.fftfreq(2048, device="cuda")
         pupil = (torch.sqrt(f[:,None].square()+f.square()) < 1.35/193).float()
-    
+
         def cached(mask):
             field = torch.fft.ifft2(torch.fft.fft2(mask) * pupil)
             return field.abs().square()
-    
+
     torch.cuda.synchronize()
     print(f"{name} init={init:.3f}s cache_build={time.perf_counter()-start:.3f}s")
     cache_bytes = torch.cuda.memory_allocated() - before
+    validate_weighted(name, x, original, cached)
     upstream = torch.ones_like(x)
     def step(model):
         x.grad = None
