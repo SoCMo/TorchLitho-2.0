@@ -28,3 +28,5 @@ increasing source count or adding focus planes.
 [Optional source shifts and TCC cache checks](../fixes/OPTICS.md)
 
 [Single-GPU profiler baseline](PROFILER.md)
+
+[Checkpoint tradeoffs](RECOMPUTE.md)

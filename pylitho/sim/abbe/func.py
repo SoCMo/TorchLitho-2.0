@@ -6,13 +6,14 @@ import torch
 class AbbeFunc:
     @staticmethod
     def apply(mask, pixel, sigma=0.05, NA=1.35, wavelength=193,
-              defocus=None, par=False, batch=False, source_chunk=None):
+              defocus=None, par=False, batch=False, source_chunk=None, recompute=False):
         # Preserve the existing call site and forward layout. Autograd must
         # propagate spatial weights through each optical operator separately.
         def simulate(plane):
             return AbbeSim(pixel=pixel, sigma=sigma, NA=NA,
                            wavelength=wavelength, defocus=plane,
-                           batch=batch, par=par, source_chunk=source_chunk)(mask)
+                           batch=batch, par=par, source_chunk=source_chunk,
+                           recompute=recompute)(mask)
 
         if not isinstance(defocus, (tuple, list)):
             return simulate(defocus)

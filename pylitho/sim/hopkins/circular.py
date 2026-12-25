@@ -73,6 +73,7 @@ class CircularModes:
             raise ValueError("Expected 0 <= sigma <= 1 and 0 < NA <= 1.44")
         self.n = int(sim.canvas // sim.pixel)
         self.chunk = chunk
+        self.recompute = sim.recompute
         self.multi = sim.defocus is not None
         planes = sim.defocus if self.multi else [0]
         if not isinstance(planes, (list, tuple)) or not planes:
@@ -91,14 +92,16 @@ class CircularModes:
         for indices, modes in self.factors:
             idx = torch.as_tensor(indices, dtype=torch.long, device=mask.device)
             values = spectrum[:, idx]
-            total = 0
-            for group in torch.as_tensor(modes, device=mask.device,
-                                         dtype=spectrum.dtype).split(self.chunk):
-                filtered = spectrum.new_zeros(len(values), len(group), n*n)
-                filtered[:, :, idx] = values[:, None, :] * group
-                field = torch.fft.ifft2(filtered.view(len(values), -1, n, n))
-                total = total + field.abs().square().sum(1)
-            images.append(total)
+            def intensity(v, group, indices):
+                filtered = v.new_zeros(len(v), len(group), n*n)
+                filtered[:, :, indices] = v[:, None, :] * group
+                field = torch.fft.ifft2(filtered.view(len(v), -1, n, n))
+                return field.abs().square().sum(1)
+
+            from ..recompute import accumulate
+            groups = torch.as_tensor(modes, device=mask.device, dtype=spectrum.dtype)
+            blocks = ((group, idx) for group in groups.split(self.chunk))
+            images.append(accumulate(intensity, values, blocks, self.recompute))
         out = torch.stack(images, dim=1)
         if mask.ndim == 2:
             return out[0] if self.multi else out[0, 0]

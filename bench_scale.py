@@ -23,9 +23,9 @@ def worker(rank, args, barrier, times):
         inputs = inputs.pin_memory()
     print(f"GPU={rank} inputs={inputs.device} cacheMiB={needed//2**20 if inputs.is_cuda else 0}")
     if args.model == "Abbe":
-        sim = Abbe(2048, 1, sigma=args.sigma, source_chunk=1 if args.chunk == "auto" else args.chunk)
+        sim = Abbe(2048, 1, recompute=args.recompute, sigma=args.sigma, source_chunk=1 if args.chunk == "auto" else args.chunk)
     else:
-        sim = Hopkins(2048, 1, sigma=args.sigma, circular_source=True,
+        sim = Hopkins(2048, 1, recompute=args.recompute, sigma=args.sigma, circular_source=True,
                       mode_chunk=1 if args.chunk == "auto" else args.chunk, tcc_dir=args.cache)
 
     def run(i, n):
@@ -72,6 +72,7 @@ def main():
     p.add_argument("--cache")
     p.add_argument("--cache-mib", type=int, default=128)
     p.add_argument("--batch", default="1")
+    p.add_argument("--recompute", action="store_true")
     p.add_argument("--backward", action="store_true")
     args = p.parse_args()
     if args.cache_mib < 0:
@@ -90,7 +91,7 @@ def main():
     times = ctx.Array("d",args.gpus)
     mp.spawn(worker, args=(args,ctx.Barrier(args.gpus),times), nprocs=args.gpus)
     print(f"{args.model} GPUs={args.gpus} sigma={args.sigma} chunk={args.chunk} batch={args.batch} "
-          f"backward={args.backward} masks/s={8*args.rounds/max(times):.2f}")
+          f"recompute={args.recompute} backward={args.backward} masks/s={8*args.rounds/max(times):.2f}")
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@ from pylitho import Abbe, Design, Hopkins
 
 
 def measure(name, args):
-    common = dict(canvas=2048, pixel=1, sigma=args.sigma)
+    common = dict(recompute=args.recompute, canvas=2048, pixel=1, sigma=args.sigma)
     sim = (Abbe(**common, source_chunk=args.chunk) if name == "Abbe"
            else Hopkins(**common, circular_source=True, mode_chunk=args.chunk))
     host = torch.as_tensor(Design("benchmark/ICCAD2013/M1_test1.glp").mat(),
@@ -85,6 +85,7 @@ def measure(name, args):
 
 def main():
     p = argparse.ArgumentParser()
+    p.add_argument("--recompute", action="store_true")
     p.add_argument("--steps", type=int, default=30)
     p.add_argument("--sigma", type=float, default=.1)
     p.add_argument("--chunk", type=int, default=2)
@@ -96,7 +97,7 @@ def main():
         rev = subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
     except (OSError,subprocess.CalledProcessError):
         rev = "unknown"
-    result = dict(base_commit=rev, gpu=torch.cuda.get_device_name(), torch=torch.__version__,
+    result = dict(recompute=args.recompute, base_commit=rev, gpu=torch.cuda.get_device_name(), torch=torch.__version__,
                   cuda=torch.version.cuda, steps=args.steps, sigma=args.sigma,
                   chunk=args.chunk, launch_blocking=os.getenv("CUDA_LAUNCH_BLOCKING"))
     for name in ("Abbe", "Hopkins"):

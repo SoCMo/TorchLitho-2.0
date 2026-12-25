@@ -71,6 +71,9 @@ class Abbe(Simulator):
                         batch, 
                         **kwargs)
         self.source_chunk = kwargs.get("source_chunk")
+        self.recompute = kwargs.get("recompute", False)
+        if self.recompute and self.source_chunk is None:
+            raise ValueError("Abbe recompute requires source_chunk")
 
     def __call__(self, mask : torch.Tensor):
 
@@ -82,7 +85,7 @@ class Abbe(Simulator):
                               self.wavelength, 
                               self.defocus, 
                               self.parallel,
-                              self.batch, self.source_chunk)
+                              self.batch, self.source_chunk, self.recompute)
         if image.dim() == 2:
             return getInterpolateAerialImage(image, self.pixel)
         elif image.dim() == 3:
@@ -109,6 +112,9 @@ class Hopkins(Simulator):
                         batch, 
                         **kwargs)
         
+        self.recompute = kwargs.get("recompute", False)
+        if self.recompute and not kwargs.get("circular_source"):
+            raise ValueError("Hopkins recompute requires circular_source=True")
         self.circular = None
         if kwargs.get("circular_source", False):
             from .sim.hopkins.circular import CircularModes

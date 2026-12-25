@@ -18,7 +18,7 @@ class AbbeSim:
                  wavelength=193,
                  batch=False, 
                  defocus=0, 
-                 par=False, source_chunk=None
+                 par=False, source_chunk=None, recompute=False
                  ) -> None:
         self.sigma = sigma
         self.NA = NA
@@ -31,6 +31,7 @@ class AbbeSim:
         
         self.par = par
         self.source_chunk = source_chunk
+        self.recompute = recompute
     
     def __compute_source(self):
         # Define the effective source points of the circular source
@@ -148,13 +149,17 @@ class AbbeSim:
         cutoff = self.NA / self.wavelength
         iy, ix = torch.where(fy[:, None].square() + fx.square() <= (self.sigma*cutoff)**2)
         spectrum = fft.fft2(mask).unsqueeze(-3)
-        total = 0
-        for rows, cols in zip(iy.split(chunk), ix.split(chunk)):
+
+        def intensity(spec, rows, cols):
             dy = fy[:, None] - fy[rows, None, None]
             dx = fx - fx[cols, None, None]
             radius = torch.sqrt(dy.square() + dx.square())
-            pupil = getDefocus((radius < cutoff).to(mask.dtype), radius,
+            pupil = getDefocus((radius < cutoff).to(fy.dtype), radius,
                                self.wavelength, self.defocus)
-            field = fft.ifft2(spectrum * pupil)
-            total = total + field.abs().square().sum(dim=-3)
+            field = fft.ifft2(spec * pupil)
+            return field.abs().square().sum(dim=-3)
+
+        from ..recompute import accumulate
+        total = accumulate(intensity, spectrum, zip(iy.split(chunk), ix.split(chunk)),
+                           self.recompute)
         return total / iy.numel()
