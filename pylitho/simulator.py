@@ -109,6 +109,12 @@ class Hopkins(Simulator):
                         batch, 
                         **kwargs)
         
+        self.circular = None
+        if kwargs.get("circular_source", False):
+            from .sim.hopkins.circular import CircularModes
+            self.circular = CircularModes(self, kwargs.get("mode_chunk", 1),
+                                          kwargs.get("tcc_dir"))
+            return
         if kwargs.get("cache_tcc", False):
             focus = None if self.defocus is None else tuple(self.defocus)
             # The public tcc arrays are mutable. Never expose the cache entry.
@@ -123,12 +129,19 @@ class Hopkins(Simulator):
         _cached_tcc.cache_clear()
 
     def __call__(self, mask : torch.Tensor):
-        image = HopkinsFunc(
-            self.tcc,
-            defocus=self.defocus is not None,
-            device=mask.device,
-        )(mask)
-        
+        if self.circular is not None:
+            image = self.circular(mask)
+            if self.pixel == 1:
+                return image
+            if image.ndim == 3:
+                return getInterpolateAerialImageCHW(image, self.pixel)[0]
+        else:
+            image = HopkinsFunc(
+                self.tcc,
+                defocus=self.defocus is not None,
+                device=mask.device,
+            )(mask)
+
         if image.dim() == 2:
             return getInterpolateAerialImage(image, self.pixel)
         elif image.dim() == 3:
