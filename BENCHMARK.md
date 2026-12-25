@@ -19,7 +19,7 @@ and a weighted gradient check against autograd through the optical forward
 (max absolute tolerance 2e-5 times reference peak, relative tolerance 1e-4).
 A directional central difference of the original forward is also checked
 (step 0.01, relative tolerance 0.002). The upstream Abbe custom backward failed weighted losses. See
-[the investigation](ABBE_VJP_REPORT.md) for the correction and limits.
+[the investigation](docs/fixes/ABBE_VJP_REPORT.md) for the correction and limits.
 
 Timings include forward and backward for a sum loss after five warmups.
 Initialization, cache construction and validation are separate. Peak memory

@@ -60,3 +60,7 @@ If you find this project helpful in your research, please consider citing our pa
   howpublished = {\url{https://github.com/OpenOPC/TorchLitho-Lite}}
 }
 ```
+
+## Fork validation
+
+[Benchmark](BENCHMARK.md) | [Abbe gradient fix](docs/fixes/ABBE_VJP_REPORT.md) | [Validation handoff](docs/handoff/VALIDATION.md)
