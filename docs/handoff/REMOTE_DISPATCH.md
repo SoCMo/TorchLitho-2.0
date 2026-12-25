@@ -53,10 +53,17 @@ DSH 采用只读模式和禁止交互批准的配置。只读模式不等于网�
 - 用实际 DSH 提交只读核查，提交端 SSH 在 running 时退出。新 SSH 连接读到
   done 和正确的 KILL、cancelled 2 inactive。错配工单分支被拒绝。无活动测试单元遗留。
 - 服务由远端用户管理器托管，不要求提交客户端保持连接。测试期间其他会话仍可能在线。
-  本次未关闭个人电脑或重启主机。当前 Linger=no，最后一个用户会话结束后用户管理器
-  可能停止，不能保证所有 SSH 会话同时消失后的持续运行。没有修改系统登录策略。
+  第一轮未启用 linger，最后活动登录退出后的验证见下文。
 
-### 最后会话退出探针（待现场验收）
+### 最后活动登录退出验收（通过）
+
+经授权在个人服务器启用用户级 linger，验收后保留 Linger=yes。
+临时断开 Orca SSH 转发，保留已有 closing 会话及其进程。SOC-13-linger1 的
+offline.json 记录连续 20.42 秒未观察到活动登录，随后实际执行 DSH 核查。
+执行阶段采样 15 次，耗时 7.56 秒，结果 verified。events.jsonl 显示首次尝试
+依次进入 starting、running、done。模型返回 SOC13_OFFLINE 和 KILL，
+与 check_review_job.py 的中断测试一致。恢复转发后确认 Orca 服务 active，
+通过配对环境的 repo list 重新读到 TorchLitho-2.0。
 
 check_logout.py 只用于 Linux 的 task/SOC-13 独立工作树。需要先确认用户管理器能够在退出登录后维持，
 并取得连接维护窗口。探针不会修改登录策略，也不会断开任何其他用户的连接。
