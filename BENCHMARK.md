@@ -26,3 +26,22 @@ Initialization, cache construction and validation are separate. Peak memory
 is PyTorch allocated memory, excluding the unused cache from the original
 estimate. The final summary shows cached peak MiB. Report the commit, case,
 GPU, batch, both summary lines and any warnings. Run on a clean checkout.
+
+## Batch and mask optimization checks
+
+    python -m unittest -v test_abbe_vjp test_hopkins_batch test_bench_summary
+    python benchmark.py --model Hopkins --batch 2 --steps 10
+    python compare_ilt.py
+
+The last command compares the old Abbe sum gradient multiplied by the
+residual derivative against native autograd. Both start at the target mask,
+minimize summed squared aerial-image residuals using step 0.1 and clamp
+the mask to [0,1]. Reported MSE on RTX 4060 Laptop after 20 steps:
+
+| ICCAD case | Initial | Legacy | Corrected |
+|---|---:|---:|---:|
+| 1 | 0.01633027 | 0.01727504 | 0.01140244 |
+| 2 | 0.01271461 | 0.01346799 | 0.00850713 |
+
+This is a controlled gradient experiment, without resist, process window
+or mask manufacturability constraints. It does not measure production yield.
