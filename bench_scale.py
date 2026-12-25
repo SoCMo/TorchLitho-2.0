@@ -14,10 +14,10 @@ def worker(rank, args, barrier, times):
                               device="cuda", dtype=torch.float32).reshape(1,1,2048,2048)
               for i in cases]
     if args.model == "Abbe":
-        sim = Abbe(2048, 1, sigma=args.sigma, source_chunk=args.chunk)
+        sim = Abbe(2048, 1, sigma=args.sigma, source_chunk=1 if args.chunk == "auto" else args.chunk)
     else:
         sim = Hopkins(2048, 1, sigma=args.sigma, circular_source=True,
-                      mode_chunk=args.chunk, tcc_dir=args.cache)
+                      mode_chunk=1 if args.chunk == "auto" else args.chunk, tcc_dir=args.cache)
 
     def step(x):
         if args.backward:
@@ -27,6 +27,10 @@ def worker(rank, args, barrier, times):
         if args.backward:
             (y-x.detach()).square().mean().backward()
         return y.detach()
+
+    if args.chunk == "auto":
+        from bench_tune import tune
+        tune(sim, inputs[0], step, args.memory_fraction, rank)
 
     for x in inputs:
         y = step(x)
@@ -57,11 +61,16 @@ def main():
     p.add_argument("--rounds", type=int, default=5)
     p.add_argument("--model", choices=["Abbe","Hopkins"], default="Hopkins")
     p.add_argument("--sigma", type=float, default=.1)
-    p.add_argument("--chunk", type=int, default=2)
+    p.add_argument("--chunk", default="2")
+    p.add_argument("--memory-fraction", type=float, default=0.75)
     p.add_argument("--cache")
     p.add_argument("--backward", action="store_true")
     args = p.parse_args()
-    if args.gpus > torch.cuda.device_count() or min(args.rounds,args.chunk)<1 or not 0<=args.sigma<=1:
+    if args.chunk != "auto":
+        if not args.chunk.isdecimal() or int(args.chunk) < 1:
+            p.error("--chunk must be auto or a positive integer")
+        args.chunk = int(args.chunk)
+    if args.gpus > torch.cuda.device_count() or args.rounds < 1 or not 0 < args.memory_fraction <= 1 or not 0<=args.sigma<=1:
         p.error("Check visible GPUs, rounds, chunk and sigma")
     ctx = mp.get_context("spawn")
     times = ctx.Array("d",args.gpus)
