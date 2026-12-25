@@ -30,3 +30,5 @@ increasing source count or adding focus planes.
 [Single-GPU profiler baseline](PROFILER.md)
 
 [Checkpoint tradeoffs](RECOMPUTE.md)
+
+[Experimental overlap and seam errors](../fixes/TILING.md)

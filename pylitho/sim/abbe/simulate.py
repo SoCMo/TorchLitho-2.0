@@ -138,7 +138,7 @@ class AbbeSim:
             return self.__compute_abbe(mask_fft)
         return self.__compute_abbe_batch(mask_fft)
 
-    def _vector_image(self, mask):
+    def _vector_image(self, mask, sources=None):
         """Uniform circular source with two-dimensional pupil translations."""
         chunk = self.source_chunk
         if type(chunk) is not int or chunk < 1:
@@ -147,12 +147,15 @@ class AbbeSim:
         fy = fft.fftfreq(h, d=self.pixel, device=mask.device, dtype=mask.dtype)
         fx = fft.fftfreq(w, d=self.pixel, device=mask.device, dtype=mask.dtype)
         cutoff = self.NA / self.wavelength
-        iy, ix = torch.where(fy[:, None].square() + fx.square() <= (self.sigma*cutoff)**2)
+        if sources is None:
+            iy, ix = torch.where(fy[:, None].square() + fx.square() <= (self.sigma*cutoff)**2)
+            sources = fy[iy], fx[ix]
+        sy, sx = sources
         spectrum = fft.fft2(mask).unsqueeze(-3)
 
         def intensity(spec, rows, cols):
-            dy = fy[:, None] - fy[rows, None, None]
-            dx = fx - fx[cols, None, None]
+            dy = fy[:, None] - rows[:, None, None]
+            dx = fx - cols[:, None, None]
             radius = torch.sqrt(dy.square() + dx.square())
             pupil = getDefocus((radius < cutoff).to(fy.dtype), radius,
                                self.wavelength, self.defocus)
@@ -160,6 +163,6 @@ class AbbeSim:
             return field.abs().square().sum(dim=-3)
 
         from ..recompute import accumulate
-        total = accumulate(intensity, spectrum, zip(iy.split(chunk), ix.split(chunk)),
+        total = accumulate(intensity, spectrum, zip(sy.split(chunk), sx.split(chunk)),
                            self.recompute)
-        return total / iy.numel()
+        return total / sy.numel()
