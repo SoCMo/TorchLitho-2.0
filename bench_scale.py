@@ -5,12 +5,15 @@ import time
 import torch
 import torch.multiprocessing as mp
 from bench_tune import batch_step, input_cache_bytes, tune, tune_batch
+from mask_queue import audit, dispatch
 from pylitho import Abbe, Design, Hopkins
 
 
-def worker(rank, args, barrier, times):
+def worker(rank, args, barrier, times, cursor, counts):
     torch.cuda.set_device(rank)
     cases = list(range(rank + 1, 9, args.gpus))
+    if cursor is not None:
+        cases = list(range(1, 9))
     count = len(cases)
     inputs = torch.stack([torch.as_tensor(Design(
         f"benchmark/ICCAD2013/M1_test{i}.glp").mat(), dtype=torch.float32)
@@ -51,18 +54,30 @@ def worker(rank, args, barrier, times):
     torch.cuda.reset_peak_memory_stats()
     barrier.wait(timeout=600)
     start = time.perf_counter()
-    for _ in range(args.rounds):
-        for i in range(0, count, batch):
-            run(i, batch)
+    completed = []
+    previous = None
+    for offset, ids in dispatch(cases, args.rounds, batch, cursor):
+        run(offset, len(ids))
+        completed.extend(ids)
+        if cursor is not None:
+            # Bound queued work so a fast host cannot reserve a slow GPU's backlog.
+            current = torch.cuda.Event()
+            current.record()
+            if previous is not None:
+                previous.synchronize()
+            previous = current
     torch.cuda.synchronize()
     elapsed = time.perf_counter()-start
     times[rank] = elapsed
-    print(f"GPU={rank} cases={cases} seconds={elapsed:.4f} "
+    for task in completed:
+        counts[rank][task] += 1
+    print(f"GPU={rank} completed={len(completed)} seconds={elapsed:.4f} "
           f"peakMiB={torch.cuda.max_memory_allocated()/2**20:.0f}", flush=True)
 
 
 def main():
     p = argparse.ArgumentParser()
+    p.add_argument("--schedule", choices=["static","dynamic"], default="static")
     p.add_argument("--gpus", type=int, choices=[1,2,4,8], default=1)
     p.add_argument("--rounds", type=int, default=5)
     p.add_argument("--model", choices=["Abbe","Hopkins"], default="Hopkins")
@@ -89,7 +104,11 @@ def main():
         p.error("Check visible GPUs, rounds, chunk and sigma")
     ctx = mp.get_context("spawn")
     times = ctx.Array("d",args.gpus)
-    mp.spawn(worker, args=(args,ctx.Barrier(args.gpus),times), nprocs=args.gpus)
+    cursor = ctx.Value("q", 0) if args.schedule == "dynamic" else None
+    counts = [ctx.RawArray("i", args.rounds*8) for _ in range(args.gpus)]
+    mp.spawn(worker, args=(args,ctx.Barrier(args.gpus),times,cursor,counts), nprocs=args.gpus)
+    totals = audit(counts, args.rounds)
+    print(f"schedule={args.schedule} verified={sum(totals)} per_gpu={totals}")
     print(f"{args.model} GPUs={args.gpus} sigma={args.sigma} chunk={args.chunk} batch={args.batch} "
           f"recompute={args.recompute} backward={args.backward} masks/s={8*args.rounds/max(times):.2f}")
 
