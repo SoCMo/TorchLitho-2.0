@@ -16,7 +16,8 @@ def timing(starts, ends):
 
 
 def worker(rank, args, barrier, starts, ends, cursor, counts, peaks, resident):
-    torch.cuda.set_device(rank)
+    device = args.devices[rank]
+    torch.cuda.set_device(device)
     cases = list(range(rank + 1, 9, args.gpus))
     if cursor is not None:
         cases = list(range(1, 9))
@@ -31,7 +32,7 @@ def worker(rank, args, barrier, starts, ends, cursor, counts, peaks, resident):
     else:
         inputs = inputs.pin_memory()
     resident[rank] = inputs.is_cuda
-    print(f"GPU={rank} inputs={inputs.device} cacheMiB={needed//2**20 if inputs.is_cuda else 0}")
+    print(f"GPU={device} inputs={inputs.device} cacheMiB={needed//2**20 if inputs.is_cuda else 0}")
     if args.model == "Abbe":
         sim = Abbe(2048, 1, recompute=args.recompute, sigma=args.sigma, source_chunk=1 if args.chunk == "auto" else args.chunk)
     else:
@@ -45,11 +46,11 @@ def worker(rank, args, barrier, starts, ends, cursor, counts, peaks, resident):
         def step(x):
             y, x.grad = batch_step(sim, x, args.backward)
             return y
-        tune(sim, inputs[:1].cuda(), step, args.memory_fraction, rank)
+        tune(sim, inputs[:1].cuda(), step, args.memory_fraction, device)
 
-    batch = (tune_batch(count, run, args.memory_fraction, rank)
+    batch = (tune_batch(count, run, args.memory_fraction, device)
              if args.batch == "auto" else min(args.batch, count))
-    print(f"GPU={rank} selectedBatch={batch}", flush=True)
+    print(f"GPU={device} selectedBatch={batch}", flush=True)
     for i in range(0, count, batch):
         y, grad = run(i, batch)
         if not torch.isfinite(y).all() or (grad is not None and not torch.isfinite(grad).all()):
@@ -80,7 +81,7 @@ def worker(rank, args, barrier, starts, ends, cursor, counts, peaks, resident):
     peaks[rank] = torch.cuda.max_memory_allocated()/2**20
     for task in completed:
         counts[rank][task] += 1
-    print(f"GPU={rank} completed={len(completed)} seconds={elapsed:.4f} "
+    print(f"GPU={device} completed={len(completed)} seconds={elapsed:.4f} "
           f"peakMiB={torch.cuda.max_memory_allocated()/2**20:.0f}", flush=True)
 
 
@@ -88,6 +89,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--json-line", action="store_true")
     p.add_argument("--schedule", choices=["static","dynamic"], default="static")
+    p.add_argument("--devices", help="Comma-separated visible CUDA ordinals, in worker order")
     p.add_argument("--gpus", type=int, choices=[1,2,4,8], default=1)
     p.add_argument("--rounds", type=int, default=5)
     p.add_argument("--model", choices=["Abbe","Hopkins"], default="Hopkins")
@@ -112,6 +114,8 @@ def main():
         args.chunk = int(args.chunk)
     if args.gpus > torch.cuda.device_count() or args.rounds < 1 or not 0 < args.memory_fraction <= 1 or not 0<=args.sigma<=1:
         p.error("Check visible GPUs, rounds, chunk and sigma")
+    from gpu_topology import device_order
+    args.devices = device_order(args.devices, args.gpus, torch.cuda.device_count())
     ctx = mp.get_context("spawn")
     starts = ctx.RawArray("d",args.gpus)
     ends = ctx.RawArray("d",args.gpus)
@@ -125,7 +129,7 @@ def main():
     totals = audit(counts, args.rounds)
     if args.json_line:
         print("RESULT "+json.dumps(dict(model=args.model, schedule=args.schedule,
-              gpus=args.gpus, rounds=args.rounds, completed=totals, seconds=times, wall_seconds=wall,
+              gpus=args.gpus, devices=args.devices, rounds=args.rounds, completed=totals, seconds=times, wall_seconds=wall,
               peak_mib=list(peaks), resident=list(resident)), allow_nan=False))
     print(f"schedule={args.schedule} verified={sum(totals)} per_gpu={totals}")
     print(f"{args.model} GPUs={args.gpus} sigma={args.sigma} chunk={args.chunk} batch={args.batch} "

@@ -47,17 +47,31 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--rounds",type=int,default=20)
     p.add_argument("--output",type=Path,required=True)
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--topology", action="store_true", help="Require verified 4+4 SYS groups")
+    mode.add_argument("--devices", help="Explicit visible CUDA order, comma-separated")
     args = p.parse_args()
     if args.rounds < 1 or args.output.exists():
         p.error("Use positive rounds and a new output path")
-    cards = card_counts(torch.cuda.device_count())
+    from gpu_topology import topology, device_order
+    visible = torch.cuda.device_count()
+    cards = card_counts(visible)
+    rows = None
+    if args.topology:
+        if visible != 8:
+            p.error("--topology requires exactly eight visible GPUs")
+        order, rows = topology(visible)
+    else:
+        order = device_order(args.devices, cards[-1], visible)
+    print("CUDA order",order,"smi order", [rows[i] for i in order] if rows else "unverified",
+          flush=True)
     rev = subprocess.check_output(["git","rev-parse","--short","HEAD"],text=True).strip()
-    names = [torch.cuda.get_device_name(i) for i in range(cards[-1])]
+    names = [torch.cuda.get_device_name(i) for i in order]
     if len(set(names)) != 1:
         p.error("Select a homogeneous GPU set")
-    if "PASS" not in run("check_circular.py","--sigma","0.1"):
+    if "PASS" not in run("check_circular.py","--sigma","0.1","--device",str(order[0])):
         raise RuntimeError("Missing optical verification")
-    header = dict(commit=rev,gpu=names[0],torch=torch.__version__,cuda=torch.version.cuda,
+    header = dict(cuda_order=order,smi_by_cuda=rows,commit=rev,gpu=names[0],torch=torch.__version__,cuda=torch.version.cuda,
                   cards=cards,rounds=args.rounds,backward=True,chunk=2,batch=1,sigma=.1)
     print(rev,names[0],"torch",header["torch"],"CUDA",header["cuda"],
           "cards",cards,"tasks",8*args.rounds,"optics PASS",flush=True)
@@ -67,13 +81,16 @@ def main():
             for policy in ("static","dynamic"):
                 fields = []
                 for n in cards:
-                    print(f"Running {model} {policy} N={n} rounds={args.rounds}",
+                    devices = ",".join(map(str,order[:n]))
+                    print(f"Running {model} {policy} N={n} cuda={devices} rounds={args.rounds}",
                           file=sys.stderr, flush=True)
-                    lines = run("bench_scale.py","--json-line","--model",model,
+                    lines = run("bench_scale.py","--json-line","--devices",devices,"--model",model,
                                 "--schedule",policy,"--gpus",str(n),"--rounds",str(args.rounds),
                                 "--batch","1","--chunk","2","--sigma","0.1","--backward")
                     result, = [line[7:] for line in lines if line.startswith("RESULT ")]
                     row = json.loads(result)
+                    if row["devices"] != order[:n]:
+                        raise ValueError("Unexpected GPU order")
                     rate = validate(row,model,policy,n,args.rounds)
                     print(result,file=out,flush=True)
                     fields.append(f"{rate:.1f}/{max(row['peak_mib']):.0f}")

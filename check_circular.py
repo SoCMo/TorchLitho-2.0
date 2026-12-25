@@ -10,7 +10,11 @@ def main():
     p.add_argument("--cache", default=None)
     p.add_argument("--sigma", type=float, default=.1)
     p.add_argument("--chunk", type=int, default=2)
+    p.add_argument("--device", type=int, default=0)
     args = p.parse_args()
+    if not 0 <= args.device < torch.cuda.device_count():
+        p.error("Expected a visible CUDA ordinal")
+    torch.cuda.set_device(args.device)
     x = torch.as_tensor(Design("benchmark/ICCAD2013/M1_test1.glp").mat(),
                         dtype=torch.float32, device="cuda").reshape(1,1,2048,2048)
     x.requires_grad_()
