@@ -32,3 +32,5 @@ increasing source count or adding focus planes.
 [Checkpoint tradeoffs](RECOMPUTE.md)
 
 [Experimental overlap and seam errors](../fixes/TILING.md)
+
+[Multi-condition ILT regression](ILT.md)
