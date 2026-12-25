@@ -4,50 +4,56 @@ import time
 
 import torch
 import torch.multiprocessing as mp
+from bench_tune import batch_step, input_cache_bytes, tune, tune_batch
 from pylitho import Abbe, Design, Hopkins
 
 
 def worker(rank, args, barrier, times):
     torch.cuda.set_device(rank)
     cases = list(range(rank + 1, 9, args.gpus))
-    inputs = [torch.as_tensor(Design(f"benchmark/ICCAD2013/M1_test{i}.glp").mat(),
-                              device="cuda", dtype=torch.float32).reshape(1,1,2048,2048)
-              for i in cases]
+    count = len(cases)
+    inputs = torch.stack([torch.as_tensor(Design(
+        f"benchmark/ICCAD2013/M1_test{i}.glp").mat(), dtype=torch.float32)
+        .reshape(1,2048,2048) for i in cases])
+    needed = input_cache_bytes(count, 2048, inputs.element_size())
+    cap = min(args.cache_mib*2**20, torch.cuda.mem_get_info()[0]//4)
+    if needed <= cap:
+        inputs = inputs.cuda()
+    else:
+        inputs = inputs.pin_memory()
+    print(f"GPU={rank} inputs={inputs.device} cacheMiB={needed//2**20 if inputs.is_cuda else 0}")
     if args.model == "Abbe":
         sim = Abbe(2048, 1, sigma=args.sigma, source_chunk=1 if args.chunk == "auto" else args.chunk)
     else:
         sim = Hopkins(2048, 1, sigma=args.sigma, circular_source=True,
                       mode_chunk=1 if args.chunk == "auto" else args.chunk, tcc_dir=args.cache)
 
-    def step(x):
-        if args.backward:
-            x.requires_grad_(True)
-            x.grad = None
-        y = sim(x)
-        if args.backward:
-            (y-x.detach()).square().mean().backward()
-        return y.detach()
+    def run(i, n):
+        return batch_step(sim, inputs[i:i+n].cuda(non_blocking=True), args.backward)
 
     if args.chunk == "auto":
-        from bench_tune import tune
-        tune(sim, inputs[0], step, args.memory_fraction, rank)
+        def step(x):
+            y, x.grad = batch_step(sim, x, args.backward)
+            return y
+        tune(sim, inputs[:1].cuda(), step, args.memory_fraction, rank)
 
-    for x in inputs:
-        y = step(x)
-        if not torch.isfinite(y).all() or (args.backward and not torch.isfinite(x.grad).all()):
+    batch = (tune_batch(count, run, args.memory_fraction, rank)
+             if args.batch == "auto" else min(args.batch, count))
+    print(f"GPU={rank} selectedBatch={batch}", flush=True)
+    for i in range(0, count, batch):
+        y, grad = run(i, batch)
+        if not torch.isfinite(y).all() or (grad is not None and not torch.isfinite(grad).all()):
             raise RuntimeError("Nonfinite warmup")
-        x.grad = None
-    del y
+        del y, grad
     for _ in range(3):
-        step(inputs[0])
+        run(0, batch)
     torch.cuda.synchronize()
     torch.cuda.reset_peak_memory_stats()
     barrier.wait(timeout=600)
     start = time.perf_counter()
     for _ in range(args.rounds):
-        for x in inputs:
-            step(x)
-            x.grad = None
+        for i in range(0, count, batch):
+            run(i, batch)
     torch.cuda.synchronize()
     elapsed = time.perf_counter()-start
     times[rank] = elapsed
@@ -64,8 +70,16 @@ def main():
     p.add_argument("--chunk", default="2")
     p.add_argument("--memory-fraction", type=float, default=0.75)
     p.add_argument("--cache")
+    p.add_argument("--cache-mib", type=int, default=128)
+    p.add_argument("--batch", default="1")
     p.add_argument("--backward", action="store_true")
     args = p.parse_args()
+    if args.cache_mib < 0:
+        p.error("--cache-mib must be nonnegative")
+    if args.batch != "auto":
+        if not args.batch.isdecimal() or int(args.batch) < 1:
+            p.error("--batch must be auto or a positive integer")
+        args.batch = int(args.batch)
     if args.chunk != "auto":
         if not args.chunk.isdecimal() or int(args.chunk) < 1:
             p.error("--chunk must be auto or a positive integer")
@@ -75,7 +89,7 @@ def main():
     ctx = mp.get_context("spawn")
     times = ctx.Array("d",args.gpus)
     mp.spawn(worker, args=(args,ctx.Barrier(args.gpus),times), nprocs=args.gpus)
-    print(f"{args.model} GPUs={args.gpus} sigma={args.sigma} chunk={args.chunk} "
+    print(f"{args.model} GPUs={args.gpus} sigma={args.sigma} chunk={args.chunk} batch={args.batch} "
           f"backward={args.backward} masks/s={8*args.rounds/max(times):.2f}")
 
 

@@ -26,3 +26,15 @@ class TuningTests(unittest.TestCase):
     def test_never_hide_bad_numerics(self):
         with self.assertRaises(AssertionError):
             choose_chunk(4, 10, Mock(side_effect=[(1,2), AssertionError()]), Mock())
+
+
+class BatchGradientTests(unittest.TestCase):
+    def test_partial_batch_preserves_per_mask_gradients(self):
+        from bench_tune import batch_step
+        data = torch.linspace(.1, .9, 8*16).reshape(8,1,4,4)
+        singles = [batch_step(torch.square, x, True) for x in data.split(1)]
+        grouped = [batch_step(torch.square, x, True) for x in data.split(3)]
+        for i in (0,1):
+            torch.testing.assert_close(torch.cat([v[i] for v in grouped]),
+                                       torch.cat([v[i] for v in singles]))
+        self.assertIsNone(batch_step(torch.square, data, False)[1])
