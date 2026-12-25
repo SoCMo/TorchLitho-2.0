@@ -56,13 +56,16 @@ def main():
         raise RuntimeError("Missing optical verification")
     header = dict(commit=rev,gpu=names[0],torch=torch.__version__,cuda=torch.version.cuda,
                   cards=cards,rounds=args.rounds,backward=True,chunk=2,batch=1,sigma=.1)
-    print(rev,names[0],"cards",cards,"tasks",8*args.rounds,"optics PASS",flush=True)
+    print(rev,names[0],"torch",header["torch"],"CUDA",header["cuda"],
+          "cards",cards,"tasks",8*args.rounds,"optics PASS",flush=True)
     with args.output.open("x",encoding="utf8") as out:
         print(json.dumps(header),file=out,flush=True)
         for model in ("Abbe","Hopkins"):
             for policy in ("static","dynamic"):
                 fields = []
                 for n in cards:
+                    print(f"Running {model} {policy} N={n} rounds={args.rounds}",
+                          file=sys.stderr, flush=True)
                     lines = run("bench_scale.py","--json-line","--model",model,
                                 "--schedule",policy,"--gpus",str(n),"--rounds",str(args.rounds),
                                 "--batch","1","--chunk","2","--sigma","0.1","--backward")
