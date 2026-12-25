@@ -10,7 +10,12 @@ from mask_queue import audit, dispatch
 from pylitho import Abbe, Design, Hopkins
 
 
-def worker(rank, args, barrier, times, cursor, counts, peaks, resident):
+def timing(starts, ends):
+    # perf_counter uses the same clock for all workers on this host.
+    return max(ends)-min(starts), [end-start for start,end in zip(starts,ends)]
+
+
+def worker(rank, args, barrier, starts, ends, cursor, counts, peaks, resident):
     torch.cuda.set_device(rank)
     cases = list(range(rank + 1, 9, args.gpus))
     if cursor is not None:
@@ -69,8 +74,9 @@ def worker(rank, args, barrier, times, cursor, counts, peaks, resident):
                 previous.synchronize()
             previous = current
     torch.cuda.synchronize()
-    elapsed = time.perf_counter()-start
-    times[rank] = elapsed
+    end = time.perf_counter()
+    starts[rank], ends[rank] = start, end
+    elapsed = end-start
     peaks[rank] = torch.cuda.max_memory_allocated()/2**20
     for task in completed:
         counts[rank][task] += 1
@@ -107,21 +113,23 @@ def main():
     if args.gpus > torch.cuda.device_count() or args.rounds < 1 or not 0 < args.memory_fraction <= 1 or not 0<=args.sigma<=1:
         p.error("Check visible GPUs, rounds, chunk and sigma")
     ctx = mp.get_context("spawn")
-    times = ctx.Array("d",args.gpus)
+    starts = ctx.RawArray("d",args.gpus)
+    ends = ctx.RawArray("d",args.gpus)
     cursor = ctx.Value("q", 0) if args.schedule == "dynamic" else None
     counts = [ctx.RawArray("i", args.rounds*8) for _ in range(args.gpus)]
     peaks = ctx.RawArray("d",args.gpus)
     resident = ctx.RawArray("i",args.gpus)
-    mp.spawn(worker, args=(args,ctx.Barrier(args.gpus),times,cursor,counts,peaks,resident),
+    mp.spawn(worker, args=(args,ctx.Barrier(args.gpus),starts,ends,cursor,counts,peaks,resident),
              nprocs=args.gpus)
+    wall, times = timing(starts, ends)
     totals = audit(counts, args.rounds)
     if args.json_line:
         print("RESULT "+json.dumps(dict(model=args.model, schedule=args.schedule,
-              gpus=args.gpus, rounds=args.rounds, completed=totals, seconds=list(times),
+              gpus=args.gpus, rounds=args.rounds, completed=totals, seconds=times, wall_seconds=wall,
               peak_mib=list(peaks), resident=list(resident)), allow_nan=False))
     print(f"schedule={args.schedule} verified={sum(totals)} per_gpu={totals}")
     print(f"{args.model} GPUs={args.gpus} sigma={args.sigma} chunk={args.chunk} batch={args.batch} "
-          f"recompute={args.recompute} backward={args.backward} masks/s={8*args.rounds/max(times):.2f}")
+          f"recompute={args.recompute} backward={args.backward} masks/s={8*args.rounds/wall:.2f}")
 
 
 if __name__ == "__main__":

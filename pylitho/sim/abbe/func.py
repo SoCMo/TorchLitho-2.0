@@ -17,6 +17,12 @@ class AbbeFunc:
 
         if not isinstance(defocus, (tuple, list)):
             return simulate(defocus)
+        if source_chunk is not None and mask.ndim in (2, 4):
+            if mask.ndim == 4:
+                if mask.size(1) != 1:
+                    raise ValueError("Expected a single mask channel")
+                mask = mask[:, 0]
+            return torch.stack([simulate(d) for d in defocus], dim=-3)
         if not batch and mask.ndim == 3 and mask.shape[0] == 1:
             mask = mask[0]
         elif batch and mask.ndim == 4 and mask.shape[1] == 1:

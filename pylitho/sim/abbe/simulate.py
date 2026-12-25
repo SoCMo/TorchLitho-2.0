@@ -144,21 +144,29 @@ class AbbeSim:
         if type(chunk) is not int or chunk < 1:
             raise ValueError("source_chunk must be a positive integer")
         h, w = mask.shape[-2:]
-        fy = fft.fftfreq(h, d=self.pixel, device=mask.device, dtype=mask.dtype)
-        fx = fft.fftfreq(w, d=self.pixel, device=mask.device, dtype=mask.dtype)
-        cutoff = self.NA / self.wavelength
+        from ..grid import illumination, pupil_limit
         if sources is None:
-            iy, ix = torch.where(fy[:, None].square() + fx.square() <= (self.sigma*cutoff)**2)
-            sources = fy[iy], fx[ix]
+            sources = illumination(h, w, self.pixel, self.sigma, self.NA, self.wavelength)
+            sources = tuple(torch.as_tensor(v, device=mask.device) for v in sources)
         sy, sx = sources
+        exact = h == w and not sy.is_floating_point()
+        dtype = (torch.int32 if h <= 32768 else torch.int64) if exact else torch.float64
+        def axis(n):
+            return ((torch.arange(n, device=mask.device, dtype=dtype) + n//2) % n - n//2)
+        fy, fx = axis(h), axis(w)
+        sy, sx = sy.to(dtype), sx.to(dtype)
+        limit = (pupil_limit(h, self.pixel, self.NA, self.wavelength) if exact
+                 else (h * self.pixel * self.NA / self.wavelength)**2)
         spectrum = fft.fft2(mask).unsqueeze(-3)
 
         def intensity(spec, rows, cols):
             dy = fy[:, None] - rows[:, None, None]
             dx = fx - cols[:, None, None]
-            radius = torch.sqrt(dy.square() + dx.square())
-            pupil = getDefocus((radius < cutoff).to(fy.dtype), radius,
-                               self.wavelength, self.defocus)
+            dist = dy.square() + (dx if exact else dx * (h/w)).square()
+            pupil = (dist < limit).to(mask.dtype)
+            if self.defocus:
+                radius = dist.to(mask.dtype).sqrt() / (h * self.pixel)
+                pupil = getDefocus(pupil, radius, self.wavelength, self.defocus)
             field = fft.ifft2(spec * pupil)
             return field.abs().square().sum(dim=-3)
 

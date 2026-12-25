@@ -20,13 +20,12 @@ def tiled_abbe(mask, core, halo, *, pixel=1, sigma=.05, na=1.35,
     sim = AbbeSim(pixel=pixel, sigma=sigma, NA=na, wavelength=wavelength,
                   defocus=defocus, source_chunk=chunk)
     # Sample illumination once on the global grid, not the patch FFT grid.
-    cutoff = sigma*na/wavelength
-    def axis(n):
-        f = torch.fft.fftfreq(n, pixel, device=mask.device, dtype=mask.dtype)
-        return f[f.abs() <= cutoff]
-    fy, fx = axis(h), axis(w)
-    iy, ix = torch.where(fy[:, None].square() + fx.square() <= cutoff**2)
-    sources = fy[iy], fx[ix]
+    from .sim.grid import illumination
+    side = core + 2*halo
+    sources = tuple(torch.as_tensor(v, device=mask.device)
+                    for v in illumination(h, w, pixel, sigma, na, wavelength))
+    if (h, w) != (side, side):
+        sources = tuple(v.double() * (side/n) for v,n in zip(sources, (h,w)))
 
     def patch(x, rows, cols):
         local = x[..., rows[:, None], cols]

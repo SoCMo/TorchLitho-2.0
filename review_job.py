@@ -7,6 +7,17 @@ import re
 import subprocess as sp
 import sys
 import time
+from tempfile import TemporaryDirectory
+
+
+def publish(folder, request):
+    # The submit lock serializes publishers. Rename on the same filesystem.
+    with TemporaryDirectory(dir=folder.parent) as tmp:
+        stage = Path(tmp)
+        (stage/"request.json").write_text(json.dumps(request))
+        record(stage, "starting", 1)
+        stage.rename(folder)
+
 
 HOME = Path.home()
 BASE = HOME / ".local/state/litho-jobs"
@@ -88,10 +99,9 @@ def main():
             branch = sp.check_output(["git","branch","--show-current"],text=True).strip()
             if branch != "task/"+a.key.rsplit("-",1)[0]:
                 p.error("Use the matching isolated task branch")
-            folder.mkdir()
-            (folder/"request.json").write_text(json.dumps(dict(
+            publish(folder, dict(
                 prompt=prompt, kind=a.kind, checkout=root,
-                head=sp.check_output(["git","rev-parse","HEAD"],text=True).strip())))
+                head=sp.check_output(["git","rev-parse","HEAD"],text=True).strip()))
             attempt = 1
         else:
             state = json.loads((folder/"state.json").read_text())
@@ -117,7 +127,7 @@ def main():
             if attempt >= 3:
                 raise SystemExit("retry limit")
             attempt += 1
-        record(folder,"starting",attempt)
+            record(folder,"starting",attempt)
         sp.run(["systemd-run","--user","--collect","--unit="+unit,
                 "--setenv=LITHO_JOB="+a.key,"--property=UMask=0077","--property=RuntimeMaxSec=600",
                 "--property=KillMode=control-group","--property=TimeoutStopSec=10",

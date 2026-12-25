@@ -8,25 +8,23 @@ from zipfile import BadZipFile
 
 import numpy as np
 import torch
+from ..grid import bins, illumination, pupil_limit
 
 
 def _factor(n, pixel, sigma, na, wavelength, focus):
     # Work only on frequencies reachable from the illuminated pupil.
-    f = np.fft.fftfreq(n, pixel)
-    cutoff = na / wavelength
-    src = f[np.abs(f) <= sigma * cutoff]
-    sy, sx = np.meshgrid(src, src, indexing="ij")
-    lit = np.hypot(sy, sx) <= sigma * cutoff
-    sy, sx = sy[lit], sx[lit]
-    axis = np.flatnonzero(np.abs(f) <= (1 + sigma) * cutoff)
+    f = bins(n)
+    sy, sx = illumination(n, n, pixel, sigma, na, wavelength)
+    limit = pupil_limit(n, pixel, na, wavelength)
+    axis = np.flatnonzero(np.abs(f) <= np.max(np.abs(sy)) + int(np.sqrt(limit)))
     if len(sy) * len(axis)**2 > 8_000_000:
         raise ValueError("Dense mode factorization too large; use Abbe(source_chunk=...)")
     iy, ix = np.meshgrid(axis, axis, indexing="ij")
-    radius = np.hypot(f[iy].ravel() - sy[:, None], f[ix].ravel() - sx[:, None])
-    active = (radius < cutoff).any(axis=0)
+    dist = (f[iy].ravel() - sy[:, None])**2 + (f[ix].ravel() - sx[:, None])**2
+    active = (dist < limit).any(axis=0)
     indices = (iy*n + ix).ravel()[active]
-    r = radius[:, active]
-    pupil = (r < cutoff).astype(np.float64)
+    pupil = (dist[:, active] < limit).astype(np.float64)
+    r = np.sqrt(dist[:, active]) / (n * pixel)
     if focus:
         opd = focus * (1.44 - np.sqrt(1.44**2 - (wavelength*r*pupil)**2))
         pupil = pupil * np.exp(2j*np.pi/wavelength*opd)
@@ -41,7 +39,7 @@ def _load(params, directory):
         return _factor(*params)
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
-    key = hashlib.sha256(json.dumps([1, *params]).encode()).hexdigest()
+    key = hashlib.sha256(json.dumps([2, *params]).encode()).hexdigest()
     path = directory / (key + ".npz")
     try:
         with np.load(path, allow_pickle=False) as data:

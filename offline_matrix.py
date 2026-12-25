@@ -28,7 +28,10 @@ def validate(row, model, policy, n, rounds):
         raise ValueError("Invalid timing or memory")
     if row["resident"] != [1]*n:
         raise ValueError("Inputs not resident on all cards")
-    return sum(counts)/max(row["seconds"])
+    wall = row["wall_seconds"]
+    if not math.isfinite(wall) or wall < max(row["seconds"]):
+        raise ValueError("Invalid global time span")
+    return sum(counts)/wall
 
 
 def run(*args):

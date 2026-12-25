@@ -89,7 +89,10 @@ class Abbe(Simulator):
         if image.dim() == 2:
             return getInterpolateAerialImage(image, self.pixel)
         elif image.dim() == 3:
-            return getInterpolateAerialImageCHW(image, self.pixel)
+            scaled = getInterpolateAerialImageCHW(image, self.pixel)
+            if self.source_chunk is not None and mask.ndim == 2:
+                return scaled[0]
+            return scaled
         return getInterpolateAerialImageNCHW(image, self.pixel)
         
 class Hopkins(Simulator):
