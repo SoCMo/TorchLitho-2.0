@@ -63,6 +63,6 @@ If you find this project helpful in your research, please consider citing our pa
 
 ## Fork validation
 
-[Benchmark](BENCHMARK.md) | [Abbe gradient fix](docs/fixes/ABBE_VJP_REPORT.md) | [Validation handoff](docs/handoff/VALIDATION.md)
+[中文使用指南](docs/README.md) | [Benchmark](BENCHMARK.md) | [Abbe gradient fix](docs/fixes/ABBE_VJP_REPORT.md) | [Validation handoff](docs/handoff/VALIDATION.md)
 
 [Circular Hopkins validation](docs/fixes/CIRCULAR.md) | [Offline multi-GPU runs](docs/handoff/A800.md)

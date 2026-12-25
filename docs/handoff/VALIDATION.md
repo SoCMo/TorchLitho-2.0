@@ -1,36 +1,35 @@
-# Validation handoff
+# 如何确认 TorchLitho 在本机运行正常
 
-The fork uses native autograd for Abbe and normalizes Hopkins fields per spatial plane.
-Cached implementations are confined to the [benchmark](../../BENCHMARK.md).
-See the [Abbe report](../fixes/ABBE_VJP_REPORT.md) for known limitations.
-Store future fix reports in docs/fixes/ and handoffs in docs/handoff/.
+先检查计算是否正确，再测速度。以下命令在仓库根目录执行。请使用已经装好项目依赖的 Python 环境。基础依赖包括 PyTorch、NumPy、OpenCV、Matplotlib 和 scikit-learn。运行这些测试无需联网。
 
-## Verified locally
+## 第一步　没有显卡也能做的检查
 
-On commit 49eea70, all seven CPU tests passed. Both models passed the default
-ICCAD case 1 checks on an RTX 4060 Laptop with PyTorch 2.0.1+cu118.
-The timings are steady-state measurements and exclude TCC initialization.
+```bash
+python -m unittest test_abbe_vjp test_hopkins_batch test_bench_summary
+python -m unittest discover
+```
 
-## Pending offline validation
+第一条快速检查 Abbe 掩模梯度、Hopkins 批量处理和汇总计算。第二条运行仓库的自动化测试。看到末尾的 `OK` 表示所运行的测试通过。若出现 `FAILED`，先保留失败测试名和第一段报错。若出现 `ModuleNotFoundError`，先确认当前 Python 环境是否装有缺少的模块。
 
-With dependencies already installed, run from the repository root.
+## 第二步　有 NVIDIA 显卡时检查实际运行
 
-    python bench_info.py
-    python -m unittest test_abbe_vjp test_hopkins_batch test_bench_summary
-    python benchmark.py --steps 30
-    python benchmark.py --model Hopkins --batch 2 --steps 10
+```bash
+python bench_info.py
+python benchmark.py --steps 30
+python benchmark.py --model Hopkins --batch 2 --steps 10
+```
 
-Record GPU model, commit, case, batch, summary lines and any warnings.
-No network or agent access is needed. A800 performance, multi-GPU scaling
-and production ILT convergence remain unverified. Check peak memory before
-increasing source count or adding focus planes.
+先看环境信息是否符合预期。接着跑默认测试，再让 Hopkins 一批处理两张图。记录 Git 版本、GPU 型号、测试版图、批量大小、最后的汇总行和警告。两条命令参数不同，不能直接拿耗时判断哪种模型更快。
 
-[Optional source shifts and TCC cache checks](../fixes/OPTICS.md)
+需要八卡验收时请转到 [A800 离线测试](A800.md)。增大光源数量或增加焦面前，先记录峰值显存。
 
-[Single-GPU profiler baseline](PROFILER.md)
+## 哪些结果已经验证
 
-[Checkpoint tradeoffs](RECOMPUTE.md)
+| 版本 | 当时的证据 | 能说明什么 |
+|---|---|---|
+| `49eea70` | 7 项 CPU 测试通过，RTX 4060 Laptop、PyTorch 2.0.1+cu118 下两个模型通过 ICCAD 第 1 张版图检查 | 当时的基础计算通过。计时不含 Hopkins 初始化 |
+| `30c6270` | 69 项测试通过，4060 上两张版图的 20 步 ILT 回归通过，单卡四组各完成 16 个任务 | [四项修复](../fixes/REVIEW.md) 在这些条件下通过验证 |
 
-[Experimental overlap and seam errors](../fixes/TILING.md)
+Abbe 公开接口使用 PyTorch 自动求导。Hopkins 在每个空间平面分别做归一化。旧版测试脚本的缓存和现在公开接口的可选缓存需要分开看，详见 [基准说明](../../BENCHMARK.md) 和 [光学缓存](../fixes/OPTICS.md)。
 
-[Multi-condition ILT regression](ILT.md)
+以上结果仍不能回答 A800 多卡扩展效率或量产版图能否收敛。继续阅读 [中文目录](../README.md)。
