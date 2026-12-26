@@ -78,6 +78,8 @@ class Abbe(Simulator):
                         **kwargs)
         self.source_chunk = kwargs.get("source_chunk")
         self.recompute = kwargs.get("recompute", False)
+        if kwargs.get("compact_fft"):
+            raise ValueError("compact_fft requires circular Hopkins")
         if self.recompute and self.source_chunk is None:
             raise ValueError("Abbe recompute requires source_chunk")
 
@@ -125,10 +127,12 @@ class Hopkins(Simulator):
         if self.recompute and not kwargs.get("circular_source"):
             raise ValueError("Hopkins recompute requires circular_source=True")
         self.circular = None
+        if kwargs.get("compact_fft") and not kwargs.get("circular_source"):
+            raise ValueError("compact_fft requires circular_source=True")
         if kwargs.get("circular_source", False):
             from .sim.hopkins.circular import CircularModes
             self.circular = CircularModes(self, kwargs.get("mode_chunk", 1),
-                                          kwargs.get("tcc_dir"))
+                                          kwargs.get("tcc_dir"), kwargs.get("compact_fft", False))
             return
         if kwargs.get("cache_tcc", False):
             focus = None if self.defocus is None else tuple(self.defocus)

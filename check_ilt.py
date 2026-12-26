@@ -64,18 +64,19 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--steps", type=int, default=20)
+    p.add_argument("--compact-fft", action="store_true", help="Use compact FFTs for Hopkins only")
     args = p.parse_args()
     if args.steps < 1 or args.output.exists():
         p.error("Use positive steps and a new output file")
     torch.manual_seed(7)
     report = dict(gpu=torch.cuda.get_device_name(), torch=torch.__version__,
                   cuda=torch.version.cuda, focus_nm=FOCUS, dose=DOSE, sigma=.1,
-                  steps=args.steps, seed=7, learning_rate=.1, runs={})
+                  hopkins_compact_fft=args.compact_fft, steps=args.steps, seed=7, learning_rate=.1, runs={})
     for case in (1,2):
         target = torch.as_tensor(Design(f"benchmark/ICCAD2013/M1_test{case}.glp").mat(),
                                  dtype=torch.float32,device="cuda").reshape(1,1,2048,2048)
         for name, cls, opts in [("Abbe",Abbe,dict(source_chunk=2,batch=True)),
-                                 ("Hopkins",Hopkins,dict(circular_source=True,mode_chunk=2))]:
+                                 ("Hopkins",Hopkins,dict(circular_source=True,mode_chunk=2,compact_fft=args.compact_fft))]:
             models = [cls(2048,1,sigma=.1,defocus=[d],**opts) for d in FOCUS]
             x, result = optimize(models,target,args.steps)
             report["runs"][f"{case}-{name}"] = result

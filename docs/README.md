@@ -10,8 +10,10 @@ TorchLitho 用光学模型计算一张掩模曝光后会得到怎样的光强图
 |---|---|---|
 | 代码能正常运行吗？ | [本地验证](handoff/VALIDATION.md) | 先跑 CPU 测试，再决定是否测 GPU |
 | 两种模型如果同时算错，怎么发现？ | [独立双精度参考模型](handoff/REFERENCE.md) | 用解析答案、直接 DFT 和真实版图检查光强与梯度 |
+| 仿真结果能预测实际晶圆吗？ | [L3 外部验证计划（待开展）](handoff/PHYSICAL_VALIDATION.md) | 区分软件对照、工艺标定和盲测 |
 | 八张卡比一张卡快多少？ | [多卡基准测试](handoff/A800.md) | 采集四组吞吐量，计算加速比 |
 | 一步仿真慢在哪里？ | [单卡耗时分析](handoff/PROFILER.md) | 区分成像、求梯度、传输和等待 |
+| 多光源 Hopkins 还能加速吗？ | [紧凑频率网格](handoff/COMPACT_FFT.md) | 减少全尺寸 FFT 次数，对照光强、梯度和 ILT 轨迹 |
 | 显存不够怎么办？ | [反向重计算](handoff/RECOMPUTE.md) | 比较节省的显存和多花的时间 |
 | 混合精度或 CUDA Graph 有用吗？ | [加速实验](handoff/ACCELERATION.md) | 看哪些方案测过，哪些仍保留默认值 |
 | 修改代码后优化效果变了吗？ | [ILT 回归](handoff/ILT.md) | 核对误差曲线、耗时和显存 |

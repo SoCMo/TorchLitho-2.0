@@ -64,7 +64,7 @@ def _load(params, directory):
 
 
 class CircularModes:
-    def __init__(self, sim, chunk, directory):
+    def __init__(self, sim, chunk, directory, compact_fft=False):
         if type(chunk) is not int or chunk < 1:
             raise ValueError("mode_chunk must be a positive integer")
         if not 0 <= sim.sigma <= 1 or not 0 < sim.NA <= 1.44:
@@ -79,9 +79,17 @@ class CircularModes:
             raise ValueError("Use a nonempty list of defocus values or None")
         self.factors = [_load((self.n, sim.pixel, sim.sigma, sim.NA,
                                sim.wavelength, d), directory) for d in planes]
+        self.fft_side = self.n
+        if compact_fft:
+            # Field support [-r,r] gives intensity differences [-2r,2r].
+            f = bins(self.n)
+            radius = max(int(np.abs(f[axis]).max()) for idx,_ in self.factors
+                         for axis in divmod(idx, self.n))
+            self.fft_side = min(self.n, 1 << (4*radius).bit_length())
 
     def __call__(self, mask):
         n = self.n
+        k = self.fft_side
         if mask.shape[-2:] != (n, n) or mask.ndim not in (2, 4):
             raise ValueError("Expected HW or B1HW at canvas/pixel resolution")
         if mask.ndim == 4 and mask.size(1) != 1:
@@ -90,7 +98,14 @@ class CircularModes:
         images = []
         def transfer(pair):
             indices, modes = pair
-            return (torch.as_tensor(indices, dtype=torch.long, device=mask.device),
+            idx = torch.as_tensor(indices, dtype=torch.long, device=mask.device)
+            local = idx
+            if k < n:
+                f = bins(n)
+                y, x = divmod(indices, n)
+                local = torch.as_tensor((f[y] % k)*k + f[x] % k,
+                                        dtype=torch.long, device=mask.device)
+            return (idx, local,
                     torch.as_tensor(modes, device=mask.device, dtype=spectrum.dtype))
 
         # Factors are fixed by the simulator constructor, one pair per focus plane.
@@ -99,17 +114,25 @@ class CircularModes:
         else:
             planes = self.device_cache.get(mask, spectrum.dtype,
                                            lambda: tuple(map(transfer, self.factors)))
-        for idx, groups in planes:
+        for idx, local, groups in planes:
             values = spectrum[:, idx]
             def intensity(v, group, indices):
-                filtered = v.new_zeros(len(v), len(group), n*n)
+                filtered = v.new_zeros(len(v), len(group), k*k)
                 filtered[:, :, indices] = v[:, None, :] * group
-                field = torch.fft.ifft2(filtered.view(len(v), -1, n, n))
+                field = torch.fft.ifft2(filtered.view(len(v), -1, k, k))
                 return field.abs().square().sum(1)
 
             from ..recompute import accumulate
-            blocks = ((group, idx) for group in groups.split(self.chunk))
-            images.append(accumulate(intensity, values, blocks, self.recompute))
+            blocks = ((group, local) for group in groups.split(self.chunk))
+            image = accumulate(intensity, values, blocks, self.recompute)
+            if k < n:
+                # One full-grid inverse FFT after summing all modes. Compensate
+                # for both field normalization and intensity interpolation.
+                freq = (torch.arange(k, device=mask.device) + k//2) % k - k//2
+                padded = spectrum.new_zeros(len(values), n, n)
+                padded[:, freq[:, None], freq] = torch.fft.fft2(image) * (k/n)**2
+                image = torch.fft.ifft2(padded).real
+            images.append(image)
         out = torch.stack(images, dim=1)
         if mask.ndim == 2:
             return out[0] if self.multi else out[0, 0]
