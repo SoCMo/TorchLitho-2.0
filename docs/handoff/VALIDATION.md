@@ -11,6 +11,8 @@ python -m unittest discover
 
 第一条快速检查 Abbe 掩模梯度、Hopkins 批量处理和汇总计算。第二条运行仓库的自动化测试。看到末尾的 `OK` 表示所运行的测试通过。若出现 `FAILED`，先保留失败测试名和第一段报错。若出现 `ModuleNotFoundError`，先确认当前 Python 环境是否装有缺少的模块。
 
+如果修改了光源、光瞳、傅里叶变换或反向传播，请先运行 [独立参考对照](REFERENCE.md)。小尺寸测试已纳入自动化测试，全尺寸对照需单独执行。
+
 ## 第二步　有 NVIDIA 显卡时检查实际运行
 
 ```bash

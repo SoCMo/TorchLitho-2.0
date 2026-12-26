@@ -65,4 +65,4 @@ If you find this project helpful in your research, please consider citing our pa
 
 [中文使用指南](docs/README.md) | [Benchmark](BENCHMARK.md) | [Abbe gradient fix](docs/fixes/ABBE_VJP_REPORT.md) | [Local validation](docs/handoff/VALIDATION.md)
 
-[Circular Hopkins validation](docs/fixes/CIRCULAR.md) | [Offline multi-GPU runs](docs/handoff/A800.md)
+[Independent FP64 reference](docs/handoff/REFERENCE.md) | [Circular Hopkins validation](docs/fixes/CIRCULAR.md) | [Offline multi-GPU runs](docs/handoff/A800.md)
