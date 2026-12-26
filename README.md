@@ -8,7 +8,7 @@ TorchLitho 2.0 is a lightweight and user-friendly lithography simulation engine 
 It includes two optical models, Abbe and Hopkins, with results that are well-aligned.
 This fork uses PyTorch autograd for mask gradients.
 
-[中文使用指南](docs/README.md) · [运行参数](#运行参数) · [Python API](#python-api) · [性能实测](docs/handoff/COMPACT_FFT.md)
+[图解仿真原理与加速](docs/OPTICS_WALKTHROUGH.md) · [中文使用指南](docs/README.md) · [运行参数](#运行参数) · [Python API](#python-api) · [性能实测](docs/handoff/COMPACT_FFT.md)
 
 ## Install
 

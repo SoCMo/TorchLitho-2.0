@@ -2,7 +2,9 @@
 
 TorchLitho 用光学模型计算一张掩模曝光后会得到怎样的光强图。你可以给它一张掩模看成像，也可以给它一个目标图案，反过来调整掩模，让成像更接近目标。后者叫逆向光刻（ILT）。
 
-初次使用请从[本地验证](handoff/VALIDATION.md)开始。没有 GPU 也可以运行 CPU 单元测试。已有 CUDA 环境时，可用仓库附带的 ICCAD 版图测量[单卡耗时](handoff/PROFILER.md)或[多卡吞吐量](handoff/A800.md)。
+**第一次接触光刻仿真？** 先看[从两条直线看懂成像、反向传播和加速](OPTICS_WALKTHROUGH.md)。用 CPU 就能生成一张六格图，观察掩模怎样变化。
+
+检查环境请看[本地验证](handoff/VALIDATION.md)。已有 CUDA 环境时，可用仓库附带的 ICCAD 版图测量[单卡耗时](handoff/PROFILER.md)或[多卡吞吐量](handoff/A800.md)。
 
 ## 你想回答什么问题？
 
