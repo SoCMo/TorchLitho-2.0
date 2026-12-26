@@ -7,10 +7,15 @@ import torch
 from pylitho import Abbe, Hopkins
 
 
-def simulate():
+def two_bars():
     target = torch.zeros(512, 512, dtype=torch.float64)
     target[104:408, 112:208] = 1
     target[104:408, 304:400] = 1
+    return target
+
+
+def simulate():
+    target = two_bars()
     mask = target.clone().requires_grad_()
     optics = dict(canvas=512, pixel=1, sigma=.4, NA=1.35, wavelength=193)
     model = Abbe(**optics, source_chunk=2, compact_fft=True)
