@@ -38,4 +38,33 @@ addcmul 只代表这一个融合候选。单次顺序测试无法确定小于 1%
 不能外推至 Hopkins、其他尺寸或 A800。
 
 
+## 重复仿真时，是否值得缓存光学数据？
+
+默认关闭。使用向量 Abbe 或圆形 Hopkins 时，可以给模型构造函数传入
+`cache_device=True`，或在吞吐测试中加 `--cache-device`。在仓库根目录运行：
+
+    python check_device_cache.py
+    python bench_scale.py --model Abbe --chunk auto --cache-device --backward
+    python bench_scale.py --model Hopkins --chunk auto --cache-device --backward
+
+第一条命令在同一张 GPU 上交替测试开启和关闭缓存，先核对图像和掩模梯度，
+再对每种设置测 6 组，每组预热 3 次并计时 5 次。后两条命令用于试跑自动分块。
+若要测缓存本身的影响，请固定分块大小、输入和设备，避免调优器选择不同的参数。
+
+RTX 4060 Laptop、PyTorch 2.0.1+cu118、M1_test1、2048×2048、FP32、sigma 0.1、
+分块 2、单张输入。下表是前向和反向合计的单步中位数，显存为 PyTorch 峰值分配。
+
+| 模型 | 关闭 ms | 开启 ms | 关闭 MiB | 开启 MiB |
+|---|---:|---:|---:|---:|
+| Abbe | 56.81 | 54.65 | 784.00 | 784.02 |
+| Hopkins | 49.16 | 50.41 | 656.07 | 656.07 |
+
+这次 Abbe 耗时略降，Hopkins 略升，不能据此预测其他设备的收益。
+本实验的损失与前面的随机梯度实验不同，耗时应在同一张表内比较。
+
+Abbe 复用频率坐标和光源点，不保存整张光瞳。Hopkins 复用各焦面的索引和模式矩阵，
+焦面多时可能占用更多显存。每个实例仅保存最近一组数据，设备、精度或 CUDA 流改变后重建。
+改变 Hopkins 光学参数时请新建模型。使用 `model.clear_device_cache()` 释放模型持有的缓存引用。
+该选项不控制输入掩模缓存或磁盘缓存。
+
 [返回中文目录](../README.md)

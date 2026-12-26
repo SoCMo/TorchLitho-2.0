@@ -42,6 +42,13 @@ def run(*args):
     return proc.stdout.splitlines()
 
 
+def verify_devices(order):
+    for device in order:
+        print(f"Checking optics cuda:{device}", flush=True)
+        if "PASS" not in run("check_circular.py","--sigma","0.1","--device",str(device)):
+            raise RuntimeError(f"Missing optical verification for cuda:{device}")
+
+
 def main():
     import torch
     p = argparse.ArgumentParser()
@@ -69,9 +76,8 @@ def main():
     names = [torch.cuda.get_device_name(i) for i in order]
     if len(set(names)) != 1:
         p.error("Select a homogeneous GPU set")
-    if "PASS" not in run("check_circular.py","--sigma","0.1","--device",str(order[0])):
-        raise RuntimeError("Missing optical verification")
-    header = dict(cuda_order=order,smi_by_cuda=rows,commit=rev,gpu=names[0],torch=torch.__version__,cuda=torch.version.cuda,
+    verify_devices(order)
+    header = dict(optics_verified=order,cuda_order=order,smi_by_cuda=rows,commit=rev,gpu=names[0],torch=torch.__version__,cuda=torch.version.cuda,
                   cards=cards,rounds=args.rounds,backward=True,chunk=2,batch=1,sigma=.1)
     print(rev,names[0],"torch",header["torch"],"CUDA",header["cuda"],
           "cards",cards,"tasks",8*args.rounds,"optics PASS",flush=True)

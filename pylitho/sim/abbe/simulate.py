@@ -18,7 +18,7 @@ class AbbeSim:
                  wavelength=193,
                  batch=False, 
                  defocus=0, 
-                 par=False, source_chunk=None, recompute=False
+                 par=False, source_chunk=None, recompute=False, device_cache=None
                  ) -> None:
         self.sigma = sigma
         self.NA = NA
@@ -32,6 +32,7 @@ class AbbeSim:
         self.par = par
         self.source_chunk = source_chunk
         self.recompute = recompute
+        self.device_cache = device_cache
     
     def __compute_source(self):
         # Define the effective source points of the circular source
@@ -138,34 +139,42 @@ class AbbeSim:
             return self.__compute_abbe(mask_fft)
         return self.__compute_abbe_batch(mask_fft)
 
-    def _vector_image(self, mask, sources=None):
+    def _vector_image(self, mask, sources=None, source_shape=None):
         """Uniform circular source with two-dimensional pupil translations."""
         chunk = self.source_chunk
         if type(chunk) is not int or chunk < 1:
             raise ValueError("source_chunk must be a positive integer")
         h, w = mask.shape[-2:]
-        from ..grid import illumination, pupil_limit
-        if sources is None:
-            sources = illumination(h, w, self.pixel, self.sigma, self.NA, self.wavelength)
-            sources = tuple(torch.as_tensor(v, device=mask.device) for v in sources)
-        sy, sx = sources
-        exact = h == w and not sy.is_floating_point()
-        dtype = (torch.int32 if h <= 32768 else torch.int64) if exact else torch.float64
-        def axis(n):
-            return ((torch.arange(n, device=mask.device, dtype=dtype) + n//2) % n - n//2)
-        fy, fx = axis(h), axis(w)
-        sy, sx = sy.to(dtype), sx.to(dtype)
-        limit = (pupil_limit(h, self.pixel, self.NA, self.wavelength) if exact
-                 else (h * self.pixel * self.NA / self.wavelength)**2)
+        from ..grid import grid_scale, illumination, pupil_limit
+        sh, sw = source_shape or (h, w)
+        scale = grid_scale(h, w, sh, sw)
+        dtype = torch.int32 if scale <= 32768 else torch.int64
+
+        def prepare():
+            def axis(n):
+                i = torch.arange(n, device=mask.device, dtype=dtype)
+                return ((i + n//2) % n - n//2) * (scale//n)
+            coords = sources
+            if coords is None:
+                coords = illumination(sh, sw, self.pixel, self.sigma, self.NA, self.wavelength)
+            sy, sx = (torch.as_tensor(v, device=mask.device, dtype=dtype) * (scale//n)
+                      for v,n in zip(coords, (sh,sw)))
+            return axis(h), axis(w), sy, sx, pupil_limit(scale, self.pixel, self.NA, self.wavelength)
+
+        if self.device_cache is not None and sources is None:
+            key = (h, w, sh, sw, self.pixel, self.sigma, self.NA, self.wavelength)
+            fy, fx, sy, sx, limit = self.device_cache.get(mask, key, prepare)
+        else:
+            fy, fx, sy, sx, limit = prepare()
         spectrum = fft.fft2(mask).unsqueeze(-3)
 
         def intensity(spec, rows, cols):
             dy = fy[:, None] - rows[:, None, None]
             dx = fx - cols[:, None, None]
-            dist = dy.square() + (dx if exact else dx * (h/w)).square()
+            dist = dy.square() + dx.square()
             pupil = (dist < limit).to(mask.dtype)
             if self.defocus:
-                radius = dist.to(mask.dtype).sqrt() / (h * self.pixel)
+                radius = dist.to(mask.dtype).sqrt() / (scale * self.pixel)
                 pupil = getDefocus(pupil, radius, self.wavelength, self.defocus)
             field = fft.ifft2(spec * pupil)
             return field.abs().square().sum(dim=-3)

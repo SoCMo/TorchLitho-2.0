@@ -10,7 +10,7 @@
 
     python profile_optics.py --steps 30 --sigma 0.1 --chunk 2 --output ../profile-run1.json
 
-基于 ce3e74d，RTX 4060 Laptop 8GB，PyTorch 2.0.1+cu118。M1_test1，2048×2048，
+基于 115b64c，RTX 4060 Laptop 8GB，PyTorch 2.0.1+cu118。M1_test1，2048×2048，
 FP32，batch 1，二维 Abbe 与圆形 Hopkins，九个光源点，图像与输入掩模之间的均方误差。
 先预热五步并检查一次损失和梯度，再逐步同步采样。单位为毫秒，中位数 / P95（最近秩）。
 

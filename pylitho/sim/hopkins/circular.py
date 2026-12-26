@@ -39,7 +39,7 @@ def _load(params, directory):
         return _factor(*params)
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
-    key = hashlib.sha256(json.dumps([2, *params]).encode()).hexdigest()
+    key = hashlib.sha256(json.dumps([3, *params]).encode()).hexdigest()
     path = directory / (key + ".npz")
     try:
         with np.load(path, allow_pickle=False) as data:
@@ -71,6 +71,7 @@ class CircularModes:
             raise ValueError("Expected 0 <= sigma <= 1 and 0 < NA <= 1.44")
         self.n = int(sim.canvas // sim.pixel)
         self.chunk = chunk
+        self.device_cache = sim._device_cache
         self.recompute = sim.recompute
         self.multi = sim.defocus is not None
         planes = sim.defocus if self.multi else [0]
@@ -87,8 +88,18 @@ class CircularModes:
             raise ValueError("Expected a single mask channel")
         spectrum = torch.fft.fft2(mask.reshape(-1, n, n)).flatten(1)
         images = []
-        for indices, modes in self.factors:
-            idx = torch.as_tensor(indices, dtype=torch.long, device=mask.device)
+        def transfer(pair):
+            indices, modes = pair
+            return (torch.as_tensor(indices, dtype=torch.long, device=mask.device),
+                    torch.as_tensor(modes, device=mask.device, dtype=spectrum.dtype))
+
+        # Factors are fixed by the simulator constructor, one pair per focus plane.
+        if self.device_cache is None or not mask.is_cuda:
+            planes = map(transfer, self.factors)
+        else:
+            planes = self.device_cache.get(mask, spectrum.dtype,
+                                           lambda: tuple(map(transfer, self.factors)))
+        for idx, groups in planes:
             values = spectrum[:, idx]
             def intensity(v, group, indices):
                 filtered = v.new_zeros(len(v), len(group), n*n)
@@ -97,7 +108,6 @@ class CircularModes:
                 return field.abs().square().sum(1)
 
             from ..recompute import accumulate
-            groups = torch.as_tensor(modes, device=mask.device, dtype=spectrum.dtype)
             blocks = ((group, idx) for group in groups.split(self.chunk))
             images.append(accumulate(intensity, values, blocks, self.recompute))
         out = torch.stack(images, dim=1)

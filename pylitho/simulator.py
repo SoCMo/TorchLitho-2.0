@@ -29,6 +29,8 @@ class Simulator(ABC):
                 **kwargs) -> None:
         super().__init__()
         assert canvas % pixel == 0, "Canvas size must be divisible by pixel size"
+        from .sim.device_cache import OpticalCache
+        self._device_cache = OpticalCache() if kwargs.get("cache_device", False) else None
         self.canvas = canvas
         self.pixel = pixel
         self.sigma = sigma
@@ -43,6 +45,10 @@ class Simulator(ABC):
             
         self.defocus = [0, 30, 60] if defocus == "default" else defocus
         
+    def clear_device_cache(self):
+        if self._device_cache is not None:
+            self._device_cache.clear()
+
     def __interpolate(self, mask : torch.Tensor) -> torch.Tensor:
         pass
 
@@ -85,7 +91,7 @@ class Abbe(Simulator):
                               self.wavelength, 
                               self.defocus, 
                               self.parallel,
-                              self.batch, self.source_chunk, self.recompute)
+                              self.batch, self.source_chunk, self.recompute, self._device_cache)
         if image.dim() == 2:
             return getInterpolateAerialImage(image, self.pixel)
         elif image.dim() == 3:

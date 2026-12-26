@@ -27,8 +27,8 @@ python benchmark.py --model Hopkins --batch 2 --steps 10
 
 | 版本 | 当时的证据 | 能说明什么 |
 |---|---|---|
-| `49eea70` | 7 项 CPU 测试通过，RTX 4060 Laptop、PyTorch 2.0.1+cu118 下两个模型通过 ICCAD 第 1 张版图检查 | 当时的基础计算通过。计时不含 Hopkins 初始化 |
-| `30c6270` | 69 项测试通过，4060 上两张版图的 20 步 ILT 回归通过，单卡四组各完成 16 个任务 | [光学接口和计时变更](../fixes/REVIEW.md)通过了对应的单卡和模拟测试 |
+| `44a22fc` | 7 项 CPU 测试通过，RTX 4060 Laptop、PyTorch 2.0.1+cu118 下两个模型通过 ICCAD 第 1 张版图检查 | 当时的基础计算通过。计时不含 Hopkins 初始化 |
+| `f49c3c7` | 69 项测试通过，4060 上两张版图的 20 步 ILT 回归通过，单卡四组各完成 16 个任务 | [光学接口和计时变更](../fixes/REVIEW.md)通过了对应的单卡和模拟测试 |
 
 Abbe 公开接口使用 PyTorch 自动求导。Hopkins 在每个空间平面分别做归一化。旧版测试脚本的缓存和现在公开接口的可选缓存需要分开看，详见 [基准说明](../../BENCHMARK.md) 和 [光学缓存](../fixes/OPTICS.md)。
 

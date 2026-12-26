@@ -34,9 +34,9 @@ def worker(rank, args, barrier, starts, ends, cursor, counts, peaks, resident):
     resident[rank] = inputs.is_cuda
     print(f"GPU={device} inputs={inputs.device} cacheMiB={needed//2**20 if inputs.is_cuda else 0}")
     if args.model == "Abbe":
-        sim = Abbe(2048, 1, recompute=args.recompute, sigma=args.sigma, source_chunk=1 if args.chunk == "auto" else args.chunk)
+        sim = Abbe(2048, 1, cache_device=args.cache_device, recompute=args.recompute, sigma=args.sigma, source_chunk=1 if args.chunk == "auto" else args.chunk)
     else:
-        sim = Hopkins(2048, 1, recompute=args.recompute, sigma=args.sigma, circular_source=True,
+        sim = Hopkins(2048, 1, cache_device=args.cache_device, recompute=args.recompute, sigma=args.sigma, circular_source=True,
                       mode_chunk=1 if args.chunk == "auto" else args.chunk, tcc_dir=args.cache)
 
     def run(i, n):
@@ -97,6 +97,7 @@ def main():
     p.add_argument("--chunk", default="2")
     p.add_argument("--memory-fraction", type=float, default=0.75)
     p.add_argument("--cache")
+    p.add_argument("--cache-device", action="store_true")
     p.add_argument("--cache-mib", type=int, default=128)
     p.add_argument("--batch", default="1")
     p.add_argument("--recompute", action="store_true")
@@ -129,11 +130,11 @@ def main():
     totals = audit(counts, args.rounds)
     if args.json_line:
         print("RESULT "+json.dumps(dict(model=args.model, schedule=args.schedule,
-              gpus=args.gpus, devices=args.devices, rounds=args.rounds, completed=totals, seconds=times, wall_seconds=wall,
+              cache_device=args.cache_device, gpus=args.gpus, devices=args.devices, rounds=args.rounds, completed=totals, seconds=times, wall_seconds=wall,
               peak_mib=list(peaks), resident=list(resident)), allow_nan=False))
     print(f"schedule={args.schedule} verified={sum(totals)} per_gpu={totals}")
     print(f"{args.model} GPUs={args.gpus} sigma={args.sigma} chunk={args.chunk} batch={args.batch} "
-          f"recompute={args.recompute} backward={args.backward} masks/s={8*args.rounds/wall:.2f}")
+          f"cache_device={args.cache_device} recompute={args.recompute} backward={args.backward} masks/s={8*args.rounds/wall:.2f}")
 
 
 if __name__ == "__main__":

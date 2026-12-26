@@ -31,15 +31,17 @@ def choose_chunk(limit, budget, probe, recover):
     return best[1]
 
 
+def chunk_limit(sim, h, w):
+    if hasattr(sim, "circular"):
+        return len(sim.circular.factors[0][1])
+    from pylitho.sim.grid import illumination
+    return len(illumination(h, w, sim.pixel, sim.sigma, sim.NA, sim.wavelength)[0])
+
+
 def tune(sim, x, step, fraction, rank):
     """Probe the actual forward or training step before timing."""
     hopkins = hasattr(sim, "circular")
-    if hopkins:
-        limit = len(sim.circular.factors[0][1])
-    else:
-        f = torch.fft.fftfreq(x.size(-1), sim.pixel, device=x.device)
-        cutoff = sim.sigma * sim.NA / sim.wavelength
-        limit = int((f[:,None].square()+f.square() <= cutoff**2).sum().item())
+    limit = chunk_limit(sim, *x.shape[-2:])
 
     def set_chunk(k):
         if hopkins:

@@ -18,7 +18,7 @@ python check_ilt.py --output run1.json
 
 ## 历史结果和判定标准
 
-基于 cac56e0，在 RTX 4060 Laptop 上使用 ICCAD M1_test1 和 M1_test2。
+基于 1501320，在 RTX 4060 Laptop 上使用 ICCAD M1_test1 和 M1_test2。
 FP32，2048×2048，随机种子 7，sigma=0.1，分块 2。分别用二维 Abbe 和圆形 Hopkins。
 每张初始掩模等于对应二值目标。焦平面 0、30、60 nm，各乘相对剂量 0.95、1.0、1.05。
 九项平方误差等权，空间维求和后以 0.1 步长更新，投影至 [0,1]。逐焦平面求导累加，

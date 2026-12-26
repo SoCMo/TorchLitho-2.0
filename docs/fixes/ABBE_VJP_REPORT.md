@@ -8,7 +8,7 @@
 
 **结论**　原版 Abbe 自定义反向传播对空间变化的损失权重给出了错误的掩模梯度。多焦平面路径还额外除以焦平面数。两个问题均可用 CPU 上的解析反例独立复现。错误发生在反向传播，不能据此断言前向仿真图像有误。
 
-**范围**　上游版本 c5f46ce，复测基线 84725eb。下列结果只涉及实值掩模的 Abbe 一阶梯度。未评估 Hopkins 的物理模型、A800 性能或实际生产版图收敛率。
+**范围**　上游版本 c5f46ce，复测基线 6181558。下列结果只涉及实值掩模的 Abbe 一阶梯度。未评估 Hopkins 的物理模型、A800 性能或实际生产版图收敛率。
 
 ## 1. 对 ILT 的影响
 
@@ -24,7 +24,7 @@
 
 这里 A_sᴴ 是伴随算子，⊙ 表示逐像素乘法。该式直接来自 d|u|² = 2 Re[conj(u) du]。
 
-[旧版梯度计算](https://github.com/SoCMo/TorchLitho-2.0/blob/84725eb/pylitho/sim/abbe/gradient.py#L75-L94)先求强度总和的梯度，[旧版 vjp](https://github.com/SoCMo/TorchLitho-2.0/blob/84725eb/pylitho/sim/abbe/func.py#L40-L76)再在掩模平面乘 g。一般情况下，空间乘法与光学滤波不可交换。g 全为 1 时二者相同，因此官方示例和早期全一梯度测试看不出这个错误。
+[旧版梯度计算](https://github.com/SoCMo/TorchLitho-2.0/blob/6181558/pylitho/sim/abbe/gradient.py#L75-L94)先求强度总和的梯度，[旧版 vjp](https://github.com/SoCMo/TorchLitho-2.0/blob/6181558/pylitho/sim/abbe/func.py#L40-L76)再在掩模平面乘 g。一般情况下，空间乘法与光学滤波不可交换。g 全为 1 时二者相同，因此官方示例和早期全一梯度测试看不出这个错误。
 
 多个焦平面共享同一掩模时，应把各平面传回的梯度相加。若损失函数采用均值，权重已经包含平均因子。旧实现再取一次 mean，导致额外缩小。这里的焦平面求和与前向模型规定的光源平均是两个独立操作。
 
@@ -60,7 +60,7 @@ GPU 使用 RTX 4060 Laptop、PyTorch 2.0.1+cu118、FP32 和 2048×2048 掩模。
     python benchmark.py --model Abbe --steps 20
     python bench_abbe.py --case 2 --batch 2 --steps 5
 
-要复现旧版失败，在独立的 84725eb 工作树中复制本分支的 test_abbe_vjp.py，再运行第一条命令。切勿在已有修改的目录中覆盖文件。
+要复现旧版失败，在独立的 6181558 工作树中复制本分支的 test_abbe_vjp.py，再运行第一条命令。切勿在已有修改的目录中覆盖文件。
 
 原生自动求导可能保留更多中间张量。多光源、多焦平面场景需单独测量峰值显存。用于实际工艺前还应使用目标工艺参数、实际损失和代表性版图做收敛对照。这里验证的是既有离散前向模型的导数，未证明该光学模型本身的物理准确性。
 
