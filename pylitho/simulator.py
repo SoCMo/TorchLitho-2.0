@@ -78,8 +78,9 @@ class Abbe(Simulator):
                         **kwargs)
         self.source_chunk = kwargs.get("source_chunk")
         self.recompute = kwargs.get("recompute", False)
-        if kwargs.get("compact_fft"):
-            raise ValueError("compact_fft requires circular Hopkins")
+        self.compact_fft = kwargs.get("compact_fft", False)
+        if self.compact_fft and self.source_chunk is None:
+            raise ValueError("Abbe compact_fft requires source_chunk")
         if self.recompute and self.source_chunk is None:
             raise ValueError("Abbe recompute requires source_chunk")
 
@@ -93,7 +94,7 @@ class Abbe(Simulator):
                               self.wavelength, 
                               self.defocus, 
                               self.parallel,
-                              self.batch, self.source_chunk, self.recompute, self._device_cache)
+                              self.batch, self.source_chunk, self.recompute, self._device_cache, self.compact_fft)
         if image.dim() == 2:
             return getInterpolateAerialImage(image, self.pixel)
         elif image.dim() == 3:

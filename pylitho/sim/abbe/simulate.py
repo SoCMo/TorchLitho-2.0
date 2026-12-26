@@ -1,5 +1,7 @@
 
+import math
 import torch
+from ..compact import compact_side, restore
 from torch import fft
 from .source import getSourcePoints
 from .source import getFreqCut
@@ -18,7 +20,7 @@ class AbbeSim:
                  wavelength=193,
                  batch=False, 
                  defocus=0, 
-                 par=False, source_chunk=None, recompute=False, device_cache=None
+                 par=False, source_chunk=None, recompute=False, device_cache=None, compact_fft=False
                  ) -> None:
         self.sigma = sigma
         self.NA = NA
@@ -33,6 +35,7 @@ class AbbeSim:
         self.source_chunk = source_chunk
         self.recompute = recompute
         self.device_cache = device_cache
+        self.compact_fft = compact_fft
     
     def __compute_source(self):
         # Define the effective source points of the circular source
@@ -159,14 +162,27 @@ class AbbeSim:
                 coords = illumination(sh, sw, self.pixel, self.sigma, self.NA, self.wavelength)
             sy, sx = (torch.as_tensor(v, device=mask.device, dtype=dtype) * (scale//n)
                       for v,n in zip(coords, (sh,sw)))
-            return axis(h), axis(w), sy, sx, pupil_limit(scale, self.pixel, self.NA, self.wavelength)
+            limit = pupil_limit(scale, self.pixel, self.NA, self.wavelength)
+            if self.compact_fft and h == w and sources is None:
+                # Each shifted pupil extends by at most its strict radius
+                # plus the largest actual source offset on either axis.
+                shift = max(int(abs(v).max()) for v in coords)
+                k = compact_side(h, math.isqrt(limit-1) + shift)
+                if k < h:
+                    f = torch.arange(k, device=mask.device, dtype=dtype)
+                    f = (f + k//2) % k - k//2
+                    return f, f, sy, sx, limit
+            return axis(h), axis(w), sy, sx, limit
 
         if self.device_cache is not None and sources is None:
-            key = (h, w, sh, sw, self.pixel, self.sigma, self.NA, self.wavelength)
+            key = (self.compact_fft, h, w, sh, sw, self.pixel, self.sigma, self.NA, self.wavelength)
             fy, fx, sy, sx, limit = self.device_cache.get(mask, key, prepare)
         else:
             fy, fx, sy, sx, limit = prepare()
-        spectrum = fft.fft2(mask).unsqueeze(-3)
+        spectrum = fft.fft2(mask)
+        if len(fy) < h:
+            spectrum = spectrum[..., fy.long()[:, None], fx.long()]
+        spectrum = spectrum.unsqueeze(-3)
 
         def intensity(spec, rows, cols):
             dy = fy[:, None] - rows[:, None, None]
@@ -182,4 +198,5 @@ class AbbeSim:
         from ..recompute import accumulate
         total = accumulate(intensity, spectrum, zip(sy.split(chunk), sx.split(chunk)),
                            self.recompute)
-        return total / sy.numel()
+        image = total / sy.numel()
+        return restore(image, h) if len(fy) < h else image

@@ -40,12 +40,13 @@ python bench_scale.py --help
 
 ### 单卡测速
 
-前两条只改变 FFT 网格大小，可直接对照。第三条运行向量 Abbe，自动选择光源分块大小。
+每个模型各有两条命令，仅改变 FFT 网格大小。可在同一模型内直接对照。
 
 ```bash
 python bench_scale.py --model Hopkins --sigma 0.1 --chunk 2 --cache-device --backward --rounds 20
 python bench_scale.py --model Hopkins --sigma 0.1 --chunk 2 --cache-device --compact-fft --backward --rounds 20
-python bench_scale.py --model Abbe --sigma 0.1 --chunk auto --backward --rounds 20
+python bench_scale.py --model Abbe --sigma 0.1 --chunk 2 --cache-device --backward --rounds 20
+python bench_scale.py --model Abbe --sigma 0.1 --chunk 2 --cache-device --compact-fft --backward --rounds 20
 ```
 
 每轮处理 8 张 ICCAD 版图，20 轮应看到 `verified=160`。`masks/s` 是总吞吐量，越高越快。
@@ -58,7 +59,7 @@ python bench_scale.py --model Abbe --sigma 0.1 --chunk auto --backward --rounds 
 | `--model` | `Hopkins` | `Hopkins` 使用圆形光源，`Abbe` 使用二维光源频移 |
 | `--sigma` | `0.1` | 光源范围，取 0 到 1。修改它会改变成像条件 |
 | `--backward` | 关闭 | 加入损失和掩模梯度计算。省略时仅测前向 |
-| `--compact-fft` | 关闭 | 仅限 Hopkins。缩小中间频率网格，保留全尺寸输出。[原理和对照](docs/handoff/COMPACT_FFT.md) |
+| `--compact-fft` | 关闭 | 对所选模型缩小中间频率网格，保留全尺寸输出。[原理和对照](docs/handoff/COMPACT_FFT.md) |
 | `--chunk` | `2` | 每次处理的光源点或模式数，正整数或 `auto` |
 | `--batch` | `1` | 每卡一批处理几张掩模，正整数或 `auto` |
 | `--recompute` | 关闭 | 反向时重新计算中间量以降低显存占用 |
@@ -104,7 +105,8 @@ python compare_ilt_runs.py full.json compact.json
 
 第一条对照独立 FP64 参考，`--device` 默认 `cpu`，其余示例参数为默认值。
 `--cases` 接受 1 至 8 的版图编号，`--focus` 单位为 nm，`--dose` 是正的相对剂量。
-后面三条需要 CUDA，使用新的输出文件名。`check_ilt.py` 中的 `--compact-fft` 仅改变 Hopkins。
+后面三条需要 CUDA，使用新的输出文件名。`check_ilt.py` 中的 `--compact-fft` 仅改变 Hopkins，
+`--abbe-compact-fft` 仅改变 Abbe。可以同时指定。
 [参考模型说明](docs/handoff/REFERENCE.md) · [ILT 结果解读](docs/handoff/ILT.md)
 
 ## Python API
@@ -125,7 +127,7 @@ print(image.shape, mask.grad.shape)
 ```
 
 **Python 构造函数和测速脚本的默认值不同。** 使用 Abbe 时可将上面的模型替换为
-`Abbe(canvas=2048, pixel=1, sigma=0.1, source_chunk=2)`，并先执行 `from pylitho import Abbe`。
+`Abbe(canvas=2048, pixel=1, sigma=0.1, source_chunk=2, compact_fft=True)`，并先执行 `from pylitho import Abbe`。
 
 | 构造参数 | 默认值 | 含义 |
 |---|---|---|
@@ -136,7 +138,7 @@ print(image.shape, mask.grad.shape)
 | `batch`、`parallel` | `False` | 旧版 Abbe 批量和光源并行选项。向量 Abbe 通过 `source_chunk` 控制分组 |
 | `source_chunk` | `None` | Abbe 设为正整数后启用二维光源频移，可能改变多光源结果 |
 | `circular_source`、`mode_chunk` | `False`、`1` | Hopkins 圆形光源开关及每组模式数 |
-| `compact_fft` | `False` | 仅适用于 `circular_source=True` 的 Hopkins |
+| `compact_fft` | `False` | Abbe 需设置 `source_chunk`，Hopkins 需设置 `circular_source=True` |
 | `cache_device`、`recompute` | `False` | 向量 Abbe 或圆形 Hopkins 的设备缓存、反向重计算 |
 | `tcc_dir`、`cache_tcc` | `None`、`False` | 圆形 Hopkins 的磁盘缓存目录、旧版 Hopkins 的进程内缓存开关 |
 

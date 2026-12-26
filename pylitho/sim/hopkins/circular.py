@@ -8,6 +8,7 @@ from zipfile import BadZipFile
 
 import numpy as np
 import torch
+from ..compact import compact_side, restore
 from ..grid import bins, illumination, pupil_limit
 
 
@@ -85,7 +86,7 @@ class CircularModes:
             f = bins(self.n)
             radius = max(int(np.abs(f[axis]).max()) for idx,_ in self.factors
                          for axis in divmod(idx, self.n))
-            self.fft_side = min(self.n, 1 << (4*radius).bit_length())
+            self.fft_side = compact_side(self.n, radius)
 
     def __call__(self, mask):
         n = self.n
@@ -125,14 +126,7 @@ class CircularModes:
             from ..recompute import accumulate
             blocks = ((group, local) for group in groups.split(self.chunk))
             image = accumulate(intensity, values, blocks, self.recompute)
-            if k < n:
-                # One full-grid inverse FFT after summing all modes. Compensate
-                # for both field normalization and intensity interpolation.
-                freq = (torch.arange(k, device=mask.device) + k//2) % k - k//2
-                padded = spectrum.new_zeros(len(values), n, n)
-                padded[:, freq[:, None], freq] = torch.fft.fft2(image) * (k/n)**2
-                image = torch.fft.ifft2(padded).real
-            images.append(image)
+            images.append(restore(image, n))
         out = torch.stack(images, dim=1)
         if mask.ndim == 2:
             return out[0] if self.multi else out[0, 0]

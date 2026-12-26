@@ -30,6 +30,7 @@ def check(case, focus, dose, device, sigma=.1):
     x = torch.tensor(mask, device=device, dtype=torch.float32, requires_grad=True)
     g = torch.tensor(weights, device=device)
     for cls, params in [(Abbe, dict(source_chunk=2)),
+                        (Abbe, dict(source_chunk=2,compact_fft=True)),
                         (Hopkins, dict(circular_source=True,mode_chunk=2)),
                         (Hopkins, dict(circular_source=True,mode_chunk=2,compact_fft=True))]:
         sim = cls(2048,1,sigma=sigma,defocus=[focus],**params)

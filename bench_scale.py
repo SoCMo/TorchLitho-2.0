@@ -34,7 +34,7 @@ def worker(rank, args, barrier, starts, ends, cursor, counts, peaks, resident):
     resident[rank] = inputs.is_cuda
     print(f"GPU={device} inputs={inputs.device} cacheMiB={needed//2**20 if inputs.is_cuda else 0}")
     if args.model == "Abbe":
-        sim = Abbe(2048, 1, cache_device=args.cache_device, recompute=args.recompute, sigma=args.sigma, source_chunk=1 if args.chunk == "auto" else args.chunk)
+        sim = Abbe(2048, 1, compact_fft=args.compact_fft, cache_device=args.cache_device, recompute=args.recompute, sigma=args.sigma, source_chunk=1 if args.chunk == "auto" else args.chunk)
     else:
         sim = Hopkins(2048, 1, compact_fft=args.compact_fft, cache_device=args.cache_device, recompute=args.recompute, sigma=args.sigma, circular_source=True,
                       mode_chunk=1 if args.chunk == "auto" else args.chunk, tcc_dir=args.cache)
@@ -97,15 +97,13 @@ def main():
     p.add_argument("--chunk", default="2")
     p.add_argument("--memory-fraction", type=float, default=0.75)
     p.add_argument("--cache")
-    p.add_argument("--compact-fft", action="store_true", help="Use compact circular Hopkins FFTs")
+    p.add_argument("--compact-fft", action="store_true", help="Use compact optical FFTs")
     p.add_argument("--cache-device", action="store_true")
     p.add_argument("--cache-mib", type=int, default=128)
     p.add_argument("--batch", default="1")
     p.add_argument("--recompute", action="store_true")
     p.add_argument("--backward", action="store_true")
     args = p.parse_args()
-    if args.compact_fft and args.model != "Hopkins":
-        p.error("--compact-fft requires Hopkins")
     if args.cache_mib < 0:
         p.error("--cache-mib must be nonnegative")
     if args.batch != "auto":
